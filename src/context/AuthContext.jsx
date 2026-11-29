@@ -1,111 +1,135 @@
-import { createContext, useContext } from 'react';
-import useLocalStorage from '../hooks/useLocalStorage';
-import { STORAGE_KEYS } from '../utils/constants';
+import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import {
+  login as authLogin,
+  register as authRegister,
+  changePassword as authChangePassword,
+  validateToken,
+  clearSession,
+  updateProfileInfo,
+} from '../services/authService';
 
-/**
- * ⚠️ Xác thực chỉ MÔ PHỎNG phía frontend:
- * - Tài khoản đăng ký chỉ lưu thông tin hồ sơ vào LocalStorage.
- * - Mật khẩu chỉ dùng để kiểm tra hợp lệ trên biểu mẫu, KHÔNG được lưu trữ.
- * - Không phải xác thực thật; khi có backend cần thay bằng API (JWT, session...).
- */
 const AuthContext = createContext(null);
 
+function getInitialStatus() {
+  const payload = validateToken();
+  return payload ? { status: 'authenticated' } : { status: 'guest' };
+}
+
 export function AuthProvider({ children }) {
-  const [user, setUser] = useLocalStorage(STORAGE_KEYS.USER, null);
-  // Danh sách tài khoản đã đăng ký (không chứa mật khẩu)
-  const [accounts, setAccounts] = useLocalStorage(STORAGE_KEYS.ACCOUNTS, []);
+  const [user, setUser] = useState(() => {
+    const payload = validateToken();
+    // Đọc user từ token — không có thông tin đầy đủ, load lại từ accounts
+    return null;
+  });
+  const [status, setStatus] = useState(() => getInitialStatus().status);
+  const [loading, setLoading] = useState(true);
 
-  /** Đăng nhập bằng email; chưa có tài khoản nào thì vào chế độ demo */
-  const login = (email) => {
-    const normalized = email.trim().toLowerCase();
-
-    if (accounts.length === 0) {
-      // Chế độ demo: chấp nhận mọi email, tạo tài khoản tạm không lưu danh sách
-      setUser({
-        id: `account-${normalized}`,
-        name: normalized.split('@')[0] || 'Khách',
-        email: normalized,
-        demo: true,
-      });
-      return { ok: true };
-    }
-
-    const found = accounts.find(
-      (account) => account.email.toLowerCase() === normalized,
-    );
-    if (!found) {
-      return { ok: false, error: 'Email chưa được đăng ký. Hãy tạo tài khoản trước.' };
-    }
-
-    setUser(found);
-    return { ok: true };
-  };
-
-  /** Đăng ký tài khoản mới; mật khẩu không được lưu vào đâu cả */
-  const register = ({ name, email, phone }) => {
-    const normalized = email.trim().toLowerCase();
-
-    if (accounts.some((account) => account.email.toLowerCase() === normalized)) {
-      return { ok: false, error: 'Email này đã được đăng ký. Hãy đăng nhập.' };
-    }
-
-    const account = {
-      id: `account-${normalized}`,
-      name: name.trim(),
-      email: normalized,
-      phone: phone?.trim() || '',
-      createdAt: new Date().toISOString(),
+  // Khởi tạo: load user info từ token
+  useEffect(() => {
+    const init = async () => {
+      const payload = validateToken();
+      if (payload) {
+        const { default: accounts } = await import('../data/accounts.json').catch(() => null);
+        // accounts không có sẵn, đọc từ localStorage
+        try {
+          const stored = JSON.parse(localStorage.getItem('shoe_store_accounts')) || [];
+          const found = stored.find((a) => a.email === payload.email);
+          if (found) {
+            setUser({ id: found.id, name: found.name, email: found.email, phone: found.phone });
+            setStatus('authenticated');
+          } else {
+            // Token hợp lệ nhưng account không còn — pretend guest
+            clearSession();
+            setStatus('guest');
+          }
+        } catch {
+          clearSession();
+          setStatus('guest');
+        }
+      } else {
+        setStatus('guest');
+      }
+      setLoading(false);
     };
-    setAccounts((prev) => [...prev, account]);
-    setUser(account);
-    return { ok: true };
-  };
+    init();
+  }, []);
 
-  const updateProfile = ({ name, email, phone }) => {
-    const normalizedEmail = email.trim().toLowerCase();
-    const existingAccount = accounts.find(
-      (account) => account.email.toLowerCase() === user?.email.toLowerCase(),
-    );
-
-    if (
-      accounts.some(
-        (account) =>
-          account.email.toLowerCase() === normalizedEmail &&
-          account.email.toLowerCase() !== user?.email.toLowerCase(),
-      )
-    ) {
-      return { ok: false, error: 'Email này đã được sử dụng bởi tài khoản khác.' };
-    }
-
-    const updatedUser = {
-      ...user,
-      id: user.id ?? `account-${user.email.toLowerCase()}`,
-      name: name.trim(),
-      email: normalizedEmail,
-      phone: phone.trim(),
+  // Cross-tab logout sync
+  useEffect(() => {
+    const handleStorage = (e) => {
+      if (e.key === 'shoe_store_session' && !e.newValue) {
+        setUser(null);
+        setStatus('guest');
+      }
+      if (e.key === 'shoe_store_session' && e.newValue) {
+        // Có token mới từ tab khác — reload user
+        try {
+          const stored = JSON.parse(e.newValue);
+          if (stored?.token) {
+            const payload = JSON.parse(atob(stored.token));
+            const accounts = JSON.parse(localStorage.getItem('shoe_store_accounts')) || [];
+            const found = accounts.find((a) => a.email === payload.email);
+            if (found) {
+              setUser({ id: found.id, name: found.name, email: found.email, phone: found.phone });
+              setStatus('authenticated');
+            }
+          }
+        } catch { /* ignore */ }
+      }
     };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
 
-    if (existingAccount) {
-      setAccounts((previous) =>
-        previous.map((account) =>
-          account.email.toLowerCase() === user.email.toLowerCase()
-            ? updatedUser
-            : account,
-        ),
-      );
+  const login = useCallback(async ({ email, password, remember }) => {
+    const result = await authLogin({ email, password, remember });
+    if (result.ok) {
+      setUser(result.user);
+      setStatus('authenticated');
     }
+    return result;
+  }, []);
 
-    setUser(updatedUser);
-    return { ok: true };
+  const register = useCallback(async ({ name, email, phone, password }) => {
+    const result = await authRegister({ name, email, phone, password });
+    if (result.ok) {
+      setUser(result.user);
+      setStatus('authenticated');
+    }
+    return result;
+  }, []);
+
+  const changePassword = useCallback(async ({ email, currentPassword, newPassword }) => {
+    return authChangePassword({ email, currentPassword, newPassword });
+  }, []);
+
+  const updateProfile = useCallback(async ({ name, email, phone }) => {
+    if (!user) return { ok: false, error: 'Chưa đăng nhập.' };
+    const result = updateProfileInfo({ currentEmail: user.email, name, email, phone });
+    if (result.ok) {
+      setUser(result.user);
+    }
+    return result;
+  }, [user]);
+
+  const logout = useCallback(() => {
+    clearSession();
+    setUser(null);
+    setStatus('guest');
+  }, []);
+
+  const value = {
+    user,
+    status, // 'loading' | 'authenticated' | 'guest'
+    loading,
+    login,
+    register,
+    logout,
+    changePassword,
+    updateProfile,
   };
 
-  const logout = () => setUser(null);
-
-  return (
-    <AuthContext.Provider value={{ user, accounts, login, register, updateProfile, logout }}>
-      {children}
-    </AuthContext.Provider>
-  );
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
