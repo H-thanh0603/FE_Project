@@ -2,7 +2,7 @@
 
 Website thương mại điện tử bán giày xây dựng bằng **React + Vite**, tập trung vào **Frontend**. Hiện tại dự án ở giai đoạn khởi tạo: cấu trúc thư mục, dữ liệu mô phỏng và khung ứng dụng đã sẵn sàng để phát triển từng tính năng.
 
-> **Về mô phỏng backend:** Dữ liệu sản phẩm được mô phỏng bằng **JSON**; giỏ hàng, danh sách yêu thích và lịch sử đơn hàng được lưu bằng **LocalStorage**. Chức năng đặt hàng và đăng nhập chỉ mang tính chất mô phỏng — **không** có hệ thống thanh toán hay xác thực thực tế, và **không** lưu mật khẩu trong LocalStorage.
+> **Về mô phỏng backend:** Dữ liệu sản phẩm được mô phỏng bằng **JSON**; giỏ hàng, danh sách yêu thích và lịch sử đơn hàng được lưu bằng **LocalStorage**. Chức năng đặt hàng và đăng nhập chỉ mang tính chất mô phỏng — **không** có hệ thống thanh toán hay xác thực thực tế. Mật khẩu được băm bằng **PBKDF2 (Web Crypto)** trong trình duyệt, chỉ lưu hash + salt — đây vẫn là bản mô phỏng frontend, không thay thế backend thật.
 
 ---
 
@@ -36,11 +36,11 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | Checkout nhiều bước & lịch sử đơn hàng (mô phỏng) | ✅ | Thông tin nhận hàng, giao hàng, thanh toán giả lập và xác nhận đơn; không có giao dịch thật |
 | Chi tiết đơn hàng (mô phỏng) | ✅ | Xem sản phẩm, phí, địa chỉ nhận và trạng thái đơn |
 | Thao tác đơn hàng (mô phỏng) | ✅ | Hủy đơn chờ xử lý, mua lại và cập nhật trạng thái để demo |
-| Đăng nhập / Đăng ký (mô phỏng) | ✅ | Khung AuthLayout hai cột, validate đầy đủ; mật khẩu không được lưu trữ |
+| Đăng nhập / Đăng ký (mô phỏng) | ✅ | Khung AuthLayout hai cột, validate đầy đủ; mật khẩu băm PBKDF2, lưu hash + salt |
 | Hồ sơ người dùng (mô phỏng) | ✅ | Xem, sửa tên, email, số điện thoại; lưu LocalStorage |
 | Sổ địa chỉ giao hàng (mô phỏng) | ✅ | Thêm, sửa, xóa, chọn mặc định; chọn nhanh khi checkout |
 | Quên mật khẩu (mô phỏng) | ✅ | Hiển thị thông báo gửi email giả lập |
-| Đặt lại mật khẩu (mô phỏng) | ✅ | Trang `/reset-password`, nối từ luồng quên mật khẩu; mật khẩu mới không được lưu |
+| Đặt lại mật khẩu (mô phỏng) | ✅ | `/reset-password`, dùng reset token trong localStorage; mật khẩu mới hash PBKDF2 |
 | Đánh giá sản phẩm | ✅ | Điểm sao trung bình, danh sách nhận xét, form gửi đánh giá lưu LocalStorage |
 | Xem nhanh sản phẩm (Quick View) | ✅ | Nút xem nhanh trên ProductCard, modal xem ảnh, chọn size và mua nhanh |
 | Hướng dẫn đo kích cỡ giày (Size Guide) | ✅ | Modal bảng quy đổi size EU/US/UK/cm và các bước đo chân chuẩn |
