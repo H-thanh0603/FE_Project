@@ -1,20 +1,25 @@
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import AuthLayout from '../components/layout/AuthLayout';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import { isMatch, isPassword } from '../utils/validators';
+import { validateResetToken, resetPassword } from '../services/authService';
 
-/**
- * ⚠️ Đặt lại mật khẩu chỉ MÔ PHỎNG: mật khẩu mới KHÔNG được lưu ở bất kỳ đâu,
- * chỉ kiểm tra hợp lệ trên biểu mẫu. Khi có backend cần thay bằng API thật.
- */
 export default function ResetPassword() {
   useDocumentTitle('Đặt lại mật khẩu');
   const [searchParams] = useSearchParams();
-  const email = searchParams.get('email') ?? '';
+  const navigate = useNavigate();
+  const token = searchParams.get('token') ?? '';
+
+  // Validate token ngay khi mount
+  const tokenPayload = validateResetToken(token);
+
   const [form, setForm] = useState({ password: '', confirm: '' });
   const [errors, setErrors] = useState({});
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
   const [done, setDone] = useState(false);
 
   const setField = (field) => (event) =>
@@ -32,32 +37,59 @@ export default function ResetPassword() {
     return Object.keys(next).length === 0;
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     if (!validate()) return;
-    setDone(true);
+
+    setSubmitting(true);
+    setFormError('');
+
+    try {
+      const result = await resetPassword({ token, newPassword: form.password });
+      if (!result.ok) {
+        setFormError(result.error);
+        return;
+      }
+      setDone(true);
+    } catch {
+      setFormError('Có lỗi xảy ra, vui lòng thử lại.');
+    } finally {
+      setSubmitting(false);
+    }
   };
+
+  // Token không hợp lệ
+  if (!token) {
+    return (
+      <AuthLayout eyebrow="Khôi phục tài khoản" title="Liên Kết Không Hợp Lệ">
+        <div className="forgot-success">
+          <span className="icon forgot-success-icon">error</span>
+          <p>Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.</p>
+          <Link to="/forgot-password" className="btn btn--red">
+            Gửi lại yêu cầu
+          </Link>
+          <Link to="/login" className="btn btn--dark">
+            Về trang đăng nhập
+          </Link>
+        </div>
+      </AuthLayout>
+    );
+  }
 
   return (
     <AuthLayout
       eyebrow="Khôi phục tài khoản"
       title="Đặt Lại Mật Khẩu"
-      subtitle={
-        email
-          ? `Tạo mật khẩu mới cho ${email}.`
-          : 'Tạo mật khẩu mới cho tài khoản của bạn.'
-      }
+      subtitle={`Tạo mật khẩu mới cho ${tokenPayload?.email ?? 'tài khoản của bạn'}.`}
     >
       {done ? (
         <div className="forgot-success">
           <span className="icon forgot-success-icon">lock_reset</span>
-          <p>Mật khẩu đã được đặt lại (mô phỏng).</p>
-          <p className="page-note">
-            Vì đây là bản mô phỏng, mật khẩu mới không được lưu trữ ở đâu cả.
-          </p>
-          <Link to="/login" className="btn btn--dark">
+          <p>Mật khẩu đã được đặt lại thành công.</p>
+          <p className="page-note">Giờ bạn có thể đăng nhập với mật khẩu mới.</p>
+          <button className="btn btn--red" onClick={() => navigate('/login', { replace: true })}>
             Về trang đăng nhập
-          </Link>
+          </button>
         </div>
       ) : (
         <form className="auth-form" onSubmit={handleSubmit} noValidate>
@@ -68,7 +100,7 @@ export default function ResetPassword() {
               <input
                 id="reset-password"
                 type={showPassword ? 'text' : 'password'}
-                placeholder="••••••••"
+                placeholder="Tối thiểu 6 ký tự"
                 value={form.password}
                 onChange={setField('password')}
                 autoComplete="new-password"
@@ -86,26 +118,41 @@ export default function ResetPassword() {
           </div>
 
           <div className="field">
-            <label className="field-label" htmlFor="reset-confirm">Nhập lại mật khẩu</label>
+            <label className="field-label" htmlFor="reset-confirm">Nhập lại mật khẩu mới</label>
             <div className="field-input">
               <span className="icon">lock_reset</span>
               <input
                 id="reset-confirm"
-                type={showPassword ? 'text' : 'password'}
+                type={showConfirm ? 'text' : 'password'}
                 placeholder="••••••••"
                 value={form.confirm}
                 onChange={setField('confirm')}
                 autoComplete="new-password"
               />
+              <button
+                type="button"
+                className="field-eye"
+                aria-label={showConfirm ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                onClick={() => setShowConfirm((prev) => !prev)}
+              >
+                <span className="icon">{showConfirm ? 'visibility_off' : 'visibility'}</span>
+              </button>
             </div>
             {errors.confirm && <span className="field-error">{errors.confirm}</span>}
           </div>
 
-          <button type="submit" className="btn btn--red">Đặt lại mật khẩu</button>
+          {formError && <p className="form-error" role="alert">{formError}</p>}
 
-          <p className="auth-switch">
-            Quay lại <Link to="/login">Đăng nhập</Link>
-          </p>
+          <button type="submit" className="btn btn--red" disabled={submitting}>
+            {submitting ? (
+              <>
+                <span className="icon spinning">progress_activity</span>
+                Đang xử lý...
+              </>
+            ) : (
+              'Đặt lại mật khẩu'
+            )}
+          </button>
         </form>
       )}
     </AuthLayout>

@@ -1,0 +1,299 @@
+/**
+ * Dịch vụ xác thực mô phỏng — quản lý session token, reset token, tài khoản.
+ *
+ * Token: JWT-like string giả lập với { userId, email, expiresAt } base64-encoded.
+ * Reset token: { token, email, expiresAt } cho luồng quên mật khẩu.
+ * Account storage: thêm hash + salt vào object tài khoản.
+ *
+ * Mọi thứ lưu trong (local|session)Storage tuỳ "remember".
+ * Khi có backend, toàn bộ file này thay bằng lời gọi API.
+ */
+
+import { hashPassword, verifyPassword } from './authCrypto';
+import { STORAGE_KEYS } from '../utils/constants';
+
+/* ─── Helpers ──────────────────────────────────────────────────── */
+
+function load(key, fallback = null) {
+  try {
+    const raw = localStorage.getItem(key) || sessionStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function save(key, value, remember = true) {
+  const raw = JSON.stringify(value);
+  if (remember) {
+    localStorage.setItem(key, raw);
+    sessionStorage.removeItem(key);
+  } else {
+    sessionStorage.setItem(key, raw);
+    localStorage.removeItem(key);
+  }
+}
+
+function remove(key) {
+  localStorage.removeItem(key);
+  sessionStorage.removeItem(key);
+}
+
+/* ─── Token ────────────────────────────────────────────────────── */
+
+const TOKEN_KEY = 'shoe_store_session';
+const RESET_TOKEN_KEY = 'shoe_store_reset_tokens';
+
+function createToken(user, remember) {
+  const payload = {
+    userId: user.id,
+    email: user.email,
+    expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 ngày
+  };
+  const token = btoa(JSON.stringify(payload));
+  save(TOKEN_KEY, { token }, remember);
+  return { token, expiresAt: payload.expiresAt };
+}
+
+export function validateToken() {
+  try {
+    const stored = load(TOKEN_KEY);
+    if (!stored?.token) return null;
+    const payload = JSON.parse(atob(stored.token));
+    if (payload.expiresAt < Date.now()) {
+      remove(TOKEN_KEY);
+      return null;
+    }
+    return payload;
+  } catch {
+    remove(TOKEN_KEY);
+    return null;
+  }
+}
+
+export function clearSession() {
+  remove(TOKEN_KEY);
+}
+
+/* ─── Accounts ─────────────────────────────────────────────────── */
+
+const ACCOUNTS_KEY = STORAGE_KEYS.ACCOUNTS;
+
+function loadAccounts() {
+  try {
+    return JSON.parse(localStorage.getItem(ACCOUNTS_KEY)) || [];
+  } catch {
+    return [];
+  }
+}
+
+function saveAccounts(list) {
+  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list));
+}
+
+/* ─── Login / Register ─────────────────────────────────────────── */
+
+/**
+ * Đăng nhập: kiểm tra password với hash+salt đã lưu.
+ * @returns {{ok: boolean, user?: object, error?: string}}
+ */
+export async function login({ email, password, remember = true }) {
+  const normalized = email.trim().toLowerCase();
+  const accounts = loadAccounts();
+
+  if (!password) {
+    return { ok: false, error: 'Vui lòng nhập mật khẩu.' };
+  }
+
+  if (accounts.length === 0) {
+    return { ok: false, error: 'Chưa có tài khoản nào. Hãy đăng ký trước.' };
+  }
+
+  const found = accounts.find((a) => a.email.toLowerCase() === normalized);
+  if (!found) {
+    return { ok: false, error: 'Email chưa được đăng ký.' };
+  }
+
+  const valid = await verifyPassword(password, found.auth);
+  if (!valid) {
+    return { ok: false, error: 'Mật khẩu không đúng.' };
+  }
+
+  const user = { id: found.id, name: found.name, email: found.email, phone: found.phone };
+  createToken(user, remember);
+  return { ok: true, user };
+}
+
+/**
+ * Đăng ký: tạo tài khoản mới với hash+salt.
+ * @returns {{ok: boolean, user?: object, error?: string}}
+ */
+export async function register({ name, email, phone, password }) {
+  const normalized = email.trim().toLowerCase();
+  const accounts = loadAccounts();
+
+  if (!password) {
+    return { ok: false, error: 'Vui lòng nhập mật khẩu.' };
+  }
+
+  if (accounts.some((a) => a.email.toLowerCase() === normalized)) {
+    return { ok: false, error: 'Email này đã được đăng ký.' };
+  }
+
+  const auth = await hashPassword(password);
+  const id = `account-${normalized}-${Date.now()}`;
+
+  const account = {
+    id,
+    name: name.trim(),
+    email: normalized,
+    phone: phone?.trim() || '',
+    auth, // { hash, salt }
+    createdAt: new Date().toISOString(),
+  };
+
+  saveAccounts([...accounts, account]);
+
+  const user = { id, name: account.name, email: account.email, phone: account.phone };
+  createToken(user, true); // mặc định ghi nhớ khi mới đăng ký
+  return { ok: true, user };
+}
+
+/* ─── Change password ──────────────────────────────────────────── */
+
+/**
+ * Đổi mật khẩu: kiểm tra mật cũ, lưu hash+salt mới.
+ */
+export async function changePassword({ email, currentPassword, newPassword }) {
+  const normalized = email.trim().toLowerCase();
+  const accounts = loadAccounts();
+  const idx = accounts.findIndex((a) => a.email.toLowerCase() === normalized);
+
+  if (idx === -1) {
+    return { ok: false, error: 'Không tìm thấy tài khoản.' };
+  }
+
+  const account = accounts[idx];
+  const valid = await verifyPassword(currentPassword, account.auth);
+  if (!valid) {
+    return { ok: false, error: 'Mật khẩu hiện tại không đúng.' };
+  }
+
+  const newAuth = await hashPassword(newPassword);
+  accounts[idx] = { ...account, auth: newAuth };
+  saveAccounts(accounts);
+  return { ok: true };
+}
+
+/* ─── Reset password ───────────────────────────────────────────── */
+
+/**
+ * Tạo reset token cho email, lưu vào localStorage.
+ */
+export function createResetToken(email) {
+  const normalized = email.trim().toLowerCase();
+  const accounts = loadAccounts();
+  const found = accounts.find((a) => a.email.toLowerCase() === normalized);
+  if (!found) return null;
+
+  const tokens = load(RESET_TOKEN_KEY, []);
+  const token = btoa(JSON.stringify({
+    email: normalized,
+    tokenId: crypto.randomUUID(),
+    expiresAt: Date.now() + 60 * 60 * 1000, // 1 giờ
+  }));
+  save(RESET_TOKEN_KEY, [...tokens.filter((t) => {
+    try {
+      const p = JSON.parse(atob(t));
+      return p.email !== normalized;
+    } catch { return false; }
+  }), token]);
+  return token;
+}
+
+/**
+ * Xác thực reset token.
+ */
+export function validateResetToken(token) {
+  try {
+    const payload = JSON.parse(atob(token));
+    if (payload.expiresAt < Date.now()) return null;
+    const tokens = load(RESET_TOKEN_KEY, []);
+    if (!tokens.includes(token)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Đặt lại mật khẩu dùng reset token.
+ */
+export async function resetPassword({ token, newPassword }) {
+  const payload = validateResetToken(token);
+  if (!payload) {
+    return { ok: false, error: 'Token không hợp lệ hoặc đã hết hạn.' };
+  }
+
+  const accounts = loadAccounts();
+  const idx = accounts.findIndex((a) => a.email.toLowerCase() === payload.email);
+  if (idx === -1) {
+    return { ok: false, error: 'Không tìm thấy tài khoản.' };
+  }
+
+  const newAuth = await hashPassword(newPassword);
+  accounts[idx] = { ...accounts[idx], auth: newAuth };
+  saveAccounts(accounts);
+
+  // Xoá token đã dùng
+  const tokens = load(RESET_TOKEN_KEY, []);
+  save(RESET_TOKEN_KEY, tokens.filter((t) => t !== token));
+
+  return { ok: true };
+}
+
+/* ─── Profile update ───────────────────────────────────────────── */
+
+export function updateProfileInfo({ currentEmail, name, email, phone }) {
+  const normalized = currentEmail.trim().toLowerCase();
+  const accounts = loadAccounts();
+  const idx = accounts.findIndex((a) => a.email.toLowerCase() === normalized);
+
+  if (idx === -1) return { ok: false, error: 'Không tìm thấy tài khoản.' };
+
+  const newEmail = email.trim().toLowerCase();
+
+  // Kiểm tra email mới không trùng tài khoản khác
+  if (newEmail !== normalized &&
+      accounts.some((a, i) => i !== idx && a.email.toLowerCase() === newEmail)) {
+    return { ok: false, error: 'Email này đã được sử dụng bởi tài khoản khác.' };
+  }
+
+  accounts[idx] = {
+    ...accounts[idx],
+    name: name.trim(),
+    email: newEmail,
+    phone: phone?.trim() || '',
+  };
+  saveAccounts(accounts);
+
+  const user = {
+    id: accounts[idx].id,
+    name: accounts[idx].name,
+    email: accounts[idx].email,
+    phone: accounts[idx].phone,
+  };
+
+  // Cập nhật token payload
+  try {
+    const stored = load(TOKEN_KEY);
+    if (stored?.token) {
+      const payload = JSON.parse(atob(stored.token));
+      payload.email = newEmail;
+      stored.token = btoa(JSON.stringify(payload));
+      save(TOKEN_KEY, stored, true);
+    }
+  } catch { /* ignore */ }
+
+  return { ok: true, user };
+}
