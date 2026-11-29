@@ -10,18 +10,9 @@ import {
 
 const AuthContext = createContext(null);
 
-function getInitialStatus() {
-  const payload = validateToken();
-  return payload ? { status: 'authenticated' } : { status: 'guest' };
-}
-
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(() => {
-    const payload = validateToken();
-    // Đọc user từ token — không có thông tin đầy đủ, load lại từ accounts
-    return null;
-  });
-  const [status, setStatus] = useState(() => getInitialStatus().status);
+  const [user, setUser] = useState(null);
+  const [status, setStatus] = useState('loading');
   const [loading, setLoading] = useState(true);
 
   // Khởi tạo: load user info từ token
@@ -29,8 +20,6 @@ export function AuthProvider({ children }) {
     const init = async () => {
       const payload = validateToken();
       if (payload) {
-        const { default: accounts } = await import('../data/accounts.json').catch(() => null);
-        // accounts không có sẵn, đọc từ localStorage
         try {
           const stored = JSON.parse(localStorage.getItem('shoe_store_accounts')) || [];
           const found = stored.find((a) => a.email === payload.email);
