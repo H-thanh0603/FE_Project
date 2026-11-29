@@ -20,6 +20,7 @@ const Notifications = lazy(() => import('./pages/Notifications'));
 const Profile = lazy(() => import('./pages/Profile'));
 const Addresses = lazy(() => import('./pages/Addresses'));
 const NotFound = lazy(() => import('./pages/NotFound'));
+const ApiLab = lazy(() => import('./pages/ApiLab'));
 
 export default function App() {
   return (
@@ -43,6 +44,7 @@ export default function App() {
           <Route path="profile" element={<Profile />} />
           <Route path="addresses" element={<Addresses />} />
         </Route>
+        <Route path="api-lab" element={<ApiLab />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
