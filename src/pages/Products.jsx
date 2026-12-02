@@ -12,6 +12,15 @@ import homepage from '../data/homepage.json';
 
 const PAGE_SIZE = 8;
 
+const SORT_OPTIONS = [
+  { value: 'default', label: 'Sắp xếp: Mặc định' },
+  { value: 'price-asc', label: 'Giá: Thấp đến cao' },
+  { value: 'price-desc', label: 'Giá: Cao đến thấp' },
+  { value: 'rating-desc', label: 'Đánh giá cao nhất' },
+  { value: 'name-asc', label: 'Tên: A đến Z' },
+];
+const VALID_SORT_VALUES = new Set(SORT_OPTIONS.map((option) => option.value));
+
 const STATUS_FILTERS = [
   { id: 'all', label: 'Tất cả' },
   { id: 'bestseller', label: 'Bán chạy / Hot seller' },
@@ -20,6 +29,19 @@ const STATUS_FILTERS = [
   { id: 'limited', label: 'Limited' },
   { id: 'pro', label: 'Pro Hoops' },
 ];
+const VALID_STATUS_IDS = new Set(STATUS_FILTERS.map((item) => item.id));
+
+function sanitizePriceParam(value) {
+  if (!value) return '';
+  const trimmed = value.trim();
+  return /^\d+$/.test(trimmed) ? trimmed : '';
+}
+
+function parsePageParam(value) {
+  if (!value) return 1;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : 1;
+}
 
 function matchesStatus(product, status) {
   if (status === 'all') return true;
@@ -35,28 +57,36 @@ export default function Products() {
   const brands = getBrands();
   const categories = homepage.categories.items;
   const categoryIds = categories.map((item) => item.category);
+  const brandIds = brands.map((item) => item.id);
+  const sizes = [...new Set(products.flatMap((product) => product.sizes))]
+    .sort((a, b) => a - b);
+  const sizeStrings = sizes.map(String);
+  const colors = [...new Set(products.flatMap((product) => product.colors))];
   const [searchParams, setSearchParams] = useSearchParams();
 
   const requestedQuery = searchParams.get('q') ?? '';
-  const [brand, setBrand] = useState('all');
+  const requestedCategory = searchParams.get('category');
+  const requestedBrand = searchParams.get('brand');
+  const requestedSize = searchParams.get('size');
+  const requestedColor = searchParams.get('color');
+  const requestedStatus = searchParams.get('status');
+  const requestedSort = searchParams.get('sort');
+
+  const category = categoryIds.includes(requestedCategory) ? requestedCategory : 'all';
+  const brand = brandIds.includes(requestedBrand) ? requestedBrand : 'all';
+  const size = sizeStrings.includes(requestedSize) ? requestedSize : 'all';
+  const color = colors.includes(requestedColor) ? requestedColor : 'all';
+  const status = VALID_STATUS_IDS.has(requestedStatus) ? requestedStatus : 'all';
+  const minPrice = sanitizePriceParam(searchParams.get('minPrice'));
+  const maxPrice = sanitizePriceParam(searchParams.get('maxPrice'));
+  const sort = VALID_SORT_VALUES.has(requestedSort) ? requestedSort : 'default';
+  const page = parsePageParam(searchParams.get('page'));
+
   const [search, setSearch] = useState(requestedQuery);
-  const [size, setSize] = useState('all');
-  const [color, setColor] = useState('all');
-  const [status, setStatus] = useState('all');
-  const [minPrice, setMinPrice] = useState('');
-  const [maxPrice, setMaxPrice] = useState('');
-  const [sort, setSort] = useState('default');
-  const [page, setPage] = useState(1);
   const [quickViewProduct, setQuickViewProduct] = useState(null);
   const [loading, setLoading] = useState(false);
   const debouncedSearch = useDebounce(search);
-  const firstRender = useRef(true);
   const firstLoad = useRef(true);
-  const sizes = [...new Set(products.flatMap((product) => product.sizes))]
-    .sort((a, b) => a - b);
-  const colors = [...new Set(products.flatMap((product) => product.colors))];
-  const requestedCategory = searchParams.get('category');
-  const category = categoryIds.includes(requestedCategory) ? requestedCategory : 'all';
   const activeCategory = categories.find((item) => item.category === category);
   const minPriceValue = minPrice === '' ? null : Number(minPrice);
   const maxPriceValue = maxPrice === '' ? null : Number(maxPrice);
@@ -74,13 +104,37 @@ export default function Products() {
     minPrice !== '' ||
     maxPrice !== '';
 
-  const setCategory = (value) => {
+  const updateFilterParam = (key, value, defaultValue = 'all', options = {}) => {
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
-      if (value === 'all') {
-        next.delete('category');
+      if (value === defaultValue || value === '') {
+        next.delete(key);
       } else {
-        next.set('category', value);
+        next.set(key, value);
+      }
+      next.delete('page');
+      return next;
+    }, options);
+  };
+
+  const setCategory = (value) => updateFilterParam('category', value);
+  const setBrand = (value) => updateFilterParam('brand', value);
+  const setSize = (value) => updateFilterParam('size', value);
+  const setColor = (value) => updateFilterParam('color', value);
+  const setStatus = (value) => updateFilterParam('status', value);
+  const setSort = (value) => updateFilterParam('sort', value, 'default');
+  const setMinPrice = (value) =>
+    updateFilterParam('minPrice', sanitizePriceParam(value), '', { replace: true });
+  const setMaxPrice = (value) =>
+    updateFilterParam('maxPrice', sanitizePriceParam(value), '', { replace: true });
+
+  const setPage = (nextPage) => {
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      if (nextPage <= 1) {
+        next.delete('page');
+      } else {
+        next.set('page', String(nextPage));
       }
       return next;
     });
@@ -90,18 +144,43 @@ export default function Products() {
     setSearch(requestedQuery);
   }, [requestedQuery]);
 
+  // Đồng bộ từ khóa tìm kiếm đã debounce lên URL mà không đụng trang khi điều hướng Back/Forward.
+  useEffect(() => {
+    if (debouncedSearch !== search) return;
+    const normalizedSearch = debouncedSearch.trim();
+    const normalizedQuery = requestedQuery.trim();
+    if (normalizedSearch === normalizedQuery) return;
+
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        if (normalizedSearch === '') {
+          next.delete('q');
+        } else {
+          next.set('q', normalizedSearch);
+        }
+        next.delete('page');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [debouncedSearch, requestedQuery, search, setSearchParams]);
+
   const clearFilters = () => {
-    setBrand('all');
     setSearch('');
-    setSize('all');
-    setColor('all');
-    setStatus('all');
-    setMinPrice('');
-    setMaxPrice('');
     setSearchParams((current) => {
       const next = new URLSearchParams(current);
-      next.delete('category');
-      next.delete('q');
+      [
+        'category',
+        'q',
+        'brand',
+        'size',
+        'color',
+        'status',
+        'minPrice',
+        'maxPrice',
+        'page',
+      ].forEach((key) => next.delete(key));
       return next;
     });
   };
@@ -150,15 +229,6 @@ export default function Products() {
         return result;
     }
   }, [filtered, sort]);
-
-  // Reset về trang 1 mỗi khi filter thay đổi (bỏ qua lần render đầu).
-  useEffect(() => {
-    if (firstRender.current) {
-      firstRender.current = false;
-      return;
-    }
-    setPage(1);
-  }, [brand, category, color, debouncedSearch, maxPrice, minPrice, size, sort, status]);
 
   // Hiện skeleton trong lúc đổi filter hoặc chuyển trang.
   useEffect(() => {
@@ -237,11 +307,11 @@ export default function Products() {
             onChange={(event) => setSort(event.target.value)}
             aria-label="Sắp xếp sản phẩm"
           >
-            <option value="default">Sắp xếp: Mặc định</option>
-            <option value="price-asc">Giá: Thấp đến cao</option>
-            <option value="price-desc">Giá: Cao đến thấp</option>
-            <option value="rating-desc">Đánh giá cao nhất</option>
-            <option value="name-asc">Tên: A đến Z</option>
+            {SORT_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
           </select>
           <button
             type="button"
