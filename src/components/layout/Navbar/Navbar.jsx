@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
 import { useCart } from '../../../context/CartContext';
 import { useAuth } from '../../../context/AuthContext';
 import { useNotifications } from '../../../context/NotificationContext';
 import { useCompare } from '../../../context/CompareContext';
+import useFocusTrap from '../../../hooks/useFocusTrap';
 import SearchAutocomplete from '../../common/SearchAutocomplete/SearchAutocomplete';
 import './Navbar.css';
 
@@ -19,6 +20,9 @@ export default function Navbar() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileDrawerRef = useRef(null);
+
+  useFocusTrap(mobileDrawerRef, mobileMenuOpen);
 
   useEffect(() => {
     setMobileMenuOpen(false);
@@ -161,9 +165,13 @@ export default function Navbar() {
           onClick={() => setMobileMenuOpen(false)}
         >
           <aside
+            ref={mobileDrawerRef}
             id="mobile-nav-drawer"
             className="mobile-nav-drawer"
+            role="dialog"
+            aria-modal="true"
             aria-label="Menu di động"
+            tabIndex={-1}
             onClick={(event) => event.stopPropagation()}
           >
             <div className="mobile-nav-head">

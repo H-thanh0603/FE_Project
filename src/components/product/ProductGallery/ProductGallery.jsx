@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import useFocusTrap from '../../../hooks/useFocusTrap';
 import './ProductGallery.css';
 
 /**
@@ -47,6 +48,9 @@ export default function ProductGallery({
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [lightboxZoomed, setLightboxZoomed] = useState(false);
+  const lightboxRef = useRef(null);
+
+  useFocusTrap(lightboxRef, isLightboxOpen && Boolean(slides[activeIndex] ?? slides[0]));
 
   useEffect(() => {
     setActiveIndex(activeColorwayIndex);
@@ -164,10 +168,12 @@ export default function ProductGallery({
 
       {isLightboxOpen && currentSlide && (
         <div
+          ref={lightboxRef}
           className="gallery-lightbox-backdrop"
           role="dialog"
           aria-modal="true"
           aria-label={`Xem ảnh lớn: ${currentSlide.label}`}
+          tabIndex={-1}
           onClick={(event) => {
             if (event.target === event.currentTarget) {
               setIsLightboxOpen(false);
