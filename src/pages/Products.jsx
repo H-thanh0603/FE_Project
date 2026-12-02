@@ -5,31 +5,14 @@ import useDebounce from '../hooks/useDebounce';
 import ProductCardSkeleton from '../components/common/Skeleton/ProductCardSkeleton';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import ProductCard from '../components/product/ProductCard/ProductCard';
+import ProductFilter, { VALID_STATUS_IDS } from '../components/product/ProductFilter/ProductFilter';
+import ProductSort, { VALID_SORT_VALUES } from '../components/product/ProductSort/ProductSort';
 import Pagination from '../components/common/Pagination/Pagination';
 import SearchAutocomplete from '../components/common/SearchAutocomplete/SearchAutocomplete';
 import QuickViewModal from '../components/product/QuickViewModal/QuickViewModal';
 import homepage from '../data/homepage.json';
 
 const PAGE_SIZE = 8;
-
-const SORT_OPTIONS = [
-  { value: 'default', label: 'Sắp xếp: Mặc định' },
-  { value: 'price-asc', label: 'Giá: Thấp đến cao' },
-  { value: 'price-desc', label: 'Giá: Cao đến thấp' },
-  { value: 'rating-desc', label: 'Đánh giá cao nhất' },
-  { value: 'name-asc', label: 'Tên: A đến Z' },
-];
-const VALID_SORT_VALUES = new Set(SORT_OPTIONS.map((option) => option.value));
-
-const STATUS_FILTERS = [
-  { id: 'all', label: 'Tất cả' },
-  { id: 'bestseller', label: 'Bán chạy / Hot seller' },
-  { id: 'sale', label: 'Đang giảm giá' },
-  { id: 'new', label: 'Hàng mới' },
-  { id: 'limited', label: 'Limited' },
-  { id: 'pro', label: 'Pro Hoops' },
-];
-const VALID_STATUS_IDS = new Set(STATUS_FILTERS.map((item) => item.id));
 
 function sanitizePriceParam(value) {
   if (!value) return '';
@@ -301,18 +284,7 @@ export default function Products() {
               </option>
             ))}
           </select>
-          <select
-            className="input"
-            value={sort}
-            onChange={(event) => setSort(event.target.value)}
-            aria-label="Sắp xếp sản phẩm"
-          >
-            {SORT_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+          <ProductSort value={sort} onChange={setSort} />
           <button
             type="button"
             className="btn btn--outline"
@@ -323,115 +295,20 @@ export default function Products() {
           </button>
         </div>
 
-        <section className="product-filters" aria-label="Bộ lọc sản phẩm">
-          <div className="product-filter-row">
-            <div className="product-filter-group">
-              <span className="product-filter-label">Trạng thái</span>
-              <div
-                className="product-filter-options"
-                role="group"
-                aria-label="Lọc theo trạng thái sản phẩm"
-              >
-                {STATUS_FILTERS.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`product-status-chip${status === item.id ? ' selected' : ''}`}
-                    aria-pressed={status === item.id}
-                    onClick={() => setStatus(item.id)}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="product-filter-row">
-            <label className="product-filter-group">
-              <span className="product-filter-label">Giá từ (₫)</span>
-              <input
-                type="number"
-                className="input"
-                min="0"
-                step="100000"
-                placeholder="Không giới hạn"
-                aria-label="Giá thấp nhất bằng đồng"
-                value={minPrice}
-                onChange={(event) => setMinPrice(event.target.value)}
-              />
-            </label>
-            <label className="product-filter-group">
-              <span className="product-filter-label">Đến (₫)</span>
-              <input
-                type="number"
-                className="input"
-                min="0"
-                step="100000"
-                placeholder="Không giới hạn"
-                aria-label="Giá cao nhất bằng đồng"
-                value={maxPrice}
-                onChange={(event) => setMaxPrice(event.target.value)}
-              />
-            </label>
-          </div>
-
-          <div className="product-filter-row">
-            <div className="product-filter-group">
-              <span className="product-filter-label">Kích cỡ</span>
-              <div className="product-filter-options">
-                <button
-                  type="button"
-                  className={`size-chip${size === 'all' ? ' selected' : ''}`}
-                  aria-pressed={size === 'all'}
-                  onClick={() => setSize('all')}
-                >
-                  Tất cả
-                </button>
-                {sizes.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    className={`size-chip${size === String(item) ? ' selected' : ''}`}
-                    aria-pressed={size === String(item)}
-                    onClick={() => setSize(size === String(item) ? 'all' : String(item))}
-                  >
-                    {item}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="product-filter-row">
-            <div className="product-filter-group">
-              <span className="product-filter-label">Màu sắc</span>
-              <div className="product-filter-options">
-                <button
-                  type="button"
-                  className={`product-color-option${color === 'all' ? ' selected' : ''}`}
-                  aria-label="Tất cả màu sắc"
-                  aria-pressed={color === 'all'}
-                  onClick={() => setColor('all')}
-                >
-                  Tất cả
-                </button>
-                {colors.map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    className={`product-color-swatch${color === item ? ' selected' : ''}`}
-                    style={{ '--swatch-color': item }}
-                    title={item}
-                    aria-label={`Màu ${item}`}
-                    aria-pressed={color === item}
-                    onClick={() => setColor(color === item ? 'all' : item)}
-                  />
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
+        <ProductFilter
+          status={status}
+          onStatusChange={setStatus}
+          minPrice={minPrice}
+          maxPrice={maxPrice}
+          onMinPriceChange={setMinPrice}
+          onMaxPriceChange={setMaxPrice}
+          sizes={sizes}
+          size={size}
+          onSizeChange={setSize}
+          colors={colors}
+          color={color}
+          onColorChange={setColor}
+        />
 
         {invalidPriceRange && (
           <p className="form-error" role="alert">
