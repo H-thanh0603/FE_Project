@@ -1,4 +1,5 @@
-import { useEffect } from 'react';
+import { useEffect, useId, useRef } from 'react';
+import useFocusTrap from '../../../hooks/useFocusTrap';
 import './Modal.css';
 
 /**
@@ -7,6 +8,7 @@ import './Modal.css';
  * @param {boolean} props.isOpen - Trạng thái hiển thị modal
  * @param {() => void} props.onClose - Hàm đóng modal
  * @param {string} [props.title] - Tiêu đề modal
+ * @param {string} [props.ariaLabel] - Nhãn trợ năng khi không truyền title
  * @param {React.ReactNode} props.children - Nội dung bên trong
  * @param {string} [props.className] - Class phụ
  */
@@ -14,9 +16,15 @@ export default function Modal({
   isOpen,
   onClose,
   title,
+  ariaLabel = 'Hộp thoại',
   children,
   className = '',
 }) {
+  const dialogRef = useRef(null);
+  const titleId = useId();
+
+  useFocusTrap(dialogRef, isOpen);
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -41,16 +49,23 @@ export default function Modal({
   return (
     <div
       className="modal-backdrop"
+      role="presentation"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      role="dialog"
-      aria-modal="true"
     >
-      <div className={`modal-content ${className}`.trim()}>
+      <div
+        ref={dialogRef}
+        className={`modal-content ${className}`.trim()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+        aria-label={title ? undefined : ariaLabel}
+        tabIndex={-1}
+      >
         {title && (
           <div className="modal-header">
-            <h2 className="modal-title">{title}</h2>
+            <h2 id={titleId} className="modal-title">{title}</h2>
             <button
               type="button"
               className="modal-close-btn"

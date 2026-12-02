@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useCart } from '../../../context/CartContext';
+import useFocusTrap from '../../../hooks/useFocusTrap';
 import FreeShippingProgress from '../FreeShippingProgress/FreeShippingProgress';
 import formatPrice from '../../../utils/formatPrice';
 import './MiniCartDrawer.css';
@@ -17,6 +18,10 @@ export default function MiniCartDrawer() {
     closeDrawer,
   } = useCart();
   const location = useLocation();
+  const drawerRef = useRef(null);
+  const titleId = useId();
+
+  useFocusTrap(drawerRef, isDrawerOpen);
 
   useEffect(() => {
     closeDrawer();
@@ -50,15 +55,17 @@ export default function MiniCartDrawer() {
       }}
     >
       <aside
+        ref={drawerRef}
         className="mini-cart-drawer"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="mini-cart-title"
+        aria-labelledby={titleId}
+        tabIndex={-1}
       >
         <div className="mini-cart-header">
           <div>
             <span className="mini-cart-eyebrow">GIỎ HÀNG NHANH</span>
-            <h2 id="mini-cart-title" className="mini-cart-title">
+            <h2 id={titleId} className="mini-cart-title">
               Giỏ hàng <span className="highlight">({itemCount})</span>
             </h2>
           </div>
