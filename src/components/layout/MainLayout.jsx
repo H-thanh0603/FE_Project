@@ -15,9 +15,12 @@ export default function MainLayout() {
 
   return (
     <div className="app-shell">
+      <a href="#main-content" className="skip-link">
+        Chuyển đến nội dung chính
+      </a>
       <ScrollToTop />
       <Navbar />
-      <main className="container main-content">
+      <main id="main-content" className="container main-content" tabIndex={-1}>
         <ErrorBoundary resetKey={location.pathname}>
           <Suspense fallback={<Loading message="Đang tải trang..." fullPage />}>
             <Outlet />

@@ -26,6 +26,31 @@ h1, h2, h3, h4 {
   font-family: var(--font-display);
 }
 
+.skip-link {
+  position: fixed;
+  top: -100px;
+  left: var(--spacing-3);
+  z-index: 2000;
+  padding: 0.65rem 1rem;
+  background: var(--color-dark);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.88rem;
+  text-decoration: none;
+  border: 2px solid var(--color-lime);
+  border-radius: var(--radius);
+  transition: top 0.15s ease;
+}
+
+.skip-link:focus {
+  top: var(--spacing-3);
+  outline: none;
+}
+
+.main-content:focus {
+  outline: none;
+}
+
 /* Icon Material Symbols */
 .icon {
   font-family: var(--font-icons);
