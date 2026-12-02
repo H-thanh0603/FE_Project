@@ -52,7 +52,7 @@ export default function Profile() {
         <div className="page page-narrow">
           <div className="eyebrow">Tài khoản</div>
           <h1 className="section-title">Đăng Nhập Để Xem Hồ Sơ</h1>
-          <p className="page-note">Hồ sơ được lưu cục bộ cho tài khoản mô phỏng của bạn.</p>
+          <p className="page-note">Quản lý thông tin cá nhân và bảo mật tài khoản.</p>
           <Link to="/login" className="btn btn--dark">
             Đăng nhập
           </Link>
@@ -123,9 +123,12 @@ export default function Profile() {
           </button>
         </form>
 
-        <p className="page-note">
-          Mật khẩu không được lưu trong ứng dụng mô phỏng này.
-        </p>
+        <div className="profile-actions" style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 24 }}>
+          <Link to="/change-password" className="btn btn--light" style={{ width: '100%' }}>
+            <span className="icon" style={{ fontSize: 16 }}>lock_reset</span>
+            Đổi mật khẩu
+          </Link>
+        </div>
       </div>
     </div>
   );

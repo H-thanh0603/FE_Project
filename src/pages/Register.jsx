@@ -21,10 +21,6 @@ const EMPTY_FORM = {
   agree: false,
 };
 
-/**
- * ⚠️ Đăng ký MÔ PHỎNG: mật khẩu chỉ được kiểm tra hợp lệ phía client và
- * KHÔNG được lưu trữ. AuthContext chỉ lưu thông tin hồ sơ vào LocalStorage.
- */
 export default function Register() {
   useDocumentTitle('Đăng ký');
   const { register } = useAuth();
@@ -38,6 +34,7 @@ export default function Register() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
 
   const setField = (field) => (event) =>
     setForm((prev) => ({
@@ -63,34 +60,45 @@ export default function Register() {
       next.confirm = 'Mật khẩu nhập lại không khớp.';
     }
     if (!form.agree) {
-      next.agree = 'Bạn cần đồng ý với điều khoản trước khi đăng ký.';
+      next.agree = 'Bạn cần đồng ý với điều khoản.';
     }
     setErrors(next);
     return Object.keys(next).length === 0;
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     if (!validate()) return;
 
-    // Giả lập thời gian gọi API tạo tài khoản
     setSubmitting(true);
-    setTimeout(() => {
-      const result = register({ name: form.name, email: form.email, phone: form.phone });
-      setSubmitting(false);
+    setFormError('');
+
+    try {
+      const result = await register({
+        name: form.name,
+        email: form.email,
+        phone: form.phone,
+        password: form.password,
+      });
+
       if (!result.ok) {
-        setErrors({ email: result.error });
+        setFormError(result.error);
         return;
       }
+
       navigate(redirectTo, { replace: true });
-    }, 800);
+    } catch {
+      setFormError('Có lỗi xảy ra, vui lòng thử lại.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <AuthLayout
-      eyebrow="Thành viên mới"
-      title="Đăng Ký"
-      subtitle="Tạo tài khoản để lưu giỏ hàng, theo dõi đơn hàng và nhận ưu đãi thành viên."
+      eyebrow="Bắt đầu hành trình"
+      title="Tạo Tài Khoản"
+      subtitle="Tham gia cộng đồng KINETIC để khám phá các dòng giày và ưu đãi mới."
     >
       <form className="auth-form" onSubmit={handleSubmit} noValidate>
         <div className="field">
@@ -99,7 +107,8 @@ export default function Register() {
             <span className="icon">person</span>
             <input
               id="reg-name"
-              placeholder="Nguyễn Minh Anh"
+              type="text"
+              placeholder="Nguyễn Văn A"
               value={form.name}
               onChange={setField('name')}
               autoComplete="name"
@@ -127,11 +136,11 @@ export default function Register() {
         <div className="field">
           <label className="field-label" htmlFor="reg-phone">Số điện thoại</label>
           <div className="field-input">
-            <span className="icon">call</span>
+            <span className="icon">phone</span>
             <input
               id="reg-phone"
               type="tel"
-              placeholder="0968656866"
+              placeholder="0912345678"
               value={form.phone}
               onChange={setField('phone')}
               autoComplete="tel"
@@ -190,17 +199,24 @@ export default function Register() {
 
         <div className="field">
           <label className="checkbox">
-            <input type="checkbox" checked={form.agree} onChange={setField('agree')} />
-            Tôi đồng ý với điều khoản sử dụng của KINETIC (dự án mô phỏng)
+            <input
+              type="checkbox"
+              checked={form.agree}
+              onChange={setField('agree')}
+            />
+            Tôi đồng ý với <Link to="#">Điều khoản dịch vụ</Link> và{' '}
+            <Link to="#">Chính sách bảo mật</Link>
           </label>
           {errors.agree && <span className="field-error">{errors.agree}</span>}
         </div>
+
+        {formError && <p className="form-error" role="alert">{formError}</p>}
 
         <button type="submit" className="btn btn--red" disabled={submitting}>
           {submitting ? (
             <>
               <span className="icon spinning">progress_activity</span>
-              Đang tạo tài khoản...
+              Đang đăng ký...
             </>
           ) : (
             'Tạo tài khoản'

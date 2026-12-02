@@ -3,16 +3,14 @@ import { Link } from 'react-router-dom';
 import AuthLayout from '../components/layout/AuthLayout';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import { isEmail } from '../utils/validators';
+import { createResetToken } from '../services/authService';
 
-/**
- * ⚠️ Quên mật khẩu chỉ MÔ PHỎNG: hiển thị thông báo gửi email thành công
- * mà không có hệ thống gửi thư thật. Khi có backend cần thay bằng API.
- */
 export default function ForgotPassword() {
   useDocumentTitle('Quên mật khẩu');
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
+  const [resetToken, setResetToken] = useState('');
 
   const handleSubmit = (event) => {
     event.preventDefault();
@@ -21,6 +19,14 @@ export default function ForgotPassword() {
       return;
     }
     setError('');
+
+    const token = createResetToken(email);
+    if (!token) {
+      setError('Email chưa được đăng ký.');
+      return;
+    }
+
+    setResetToken(token);
     setSent(true);
   };
 
@@ -34,11 +40,11 @@ export default function ForgotPassword() {
         <div className="forgot-success">
           <span className="icon forgot-success-icon">mark_email_read</span>
           <p>
-            Đã gửi hướng dẫn tới <strong>{email}</strong> (mô phỏng).
+            Đã gửi hướng dẫn tới <strong>{email}</strong>.
           </p>
           <p className="page-note">Kiểm tra hộp thư đến và làm theo các bước đặt lại mật khẩu.</p>
           <Link
-            to={`/reset-password?email=${encodeURIComponent(email)}`}
+            to={`/reset-password?token=${encodeURIComponent(resetToken)}`}
             className="btn btn--red"
           >
             Đặt lại mật khẩu ngay
@@ -52,13 +58,13 @@ export default function ForgotPassword() {
           <div className="field">
             <label className="field-label" htmlFor="forgot-email">Email đăng ký</label>
             <div className="field-input">
-              <span className="icon">forward_to_inbox</span>
+              <span className="icon">mail</span>
               <input
                 id="forgot-email"
                 type="email"
                 placeholder="ban@email.com"
                 value={email}
-                onChange={(event) => setEmail(event.target.value)}
+                onChange={(e) => { setEmail(e.target.value); setError(''); }}
                 autoComplete="email"
               />
             </div>
@@ -68,10 +74,6 @@ export default function ForgotPassword() {
           <button type="submit" className="btn btn--red">
             Gửi hướng dẫn
           </button>
-
-          <p className="auth-switch">
-            Vừa nhớ ra mật khẩu? <Link to="/login">Đăng nhập</Link>
-          </p>
         </form>
       )}
     </AuthLayout>

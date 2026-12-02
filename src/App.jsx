@@ -2,6 +2,7 @@ import { lazy } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import MainLayout from './components/layout/MainLayout';
 import ProtectedRoute from './components/common/ProtectedRoute';
+import GuestRoute from './components/common/GuestRoute';
 import Home from './pages/Home';
 import Products from './pages/Products';
 import ProductDetail from './pages/ProductDetail';
@@ -20,6 +21,8 @@ const Notifications = lazy(() => import('./pages/Notifications'));
 const Profile = lazy(() => import('./pages/Profile'));
 const Addresses = lazy(() => import('./pages/Addresses'));
 const NotFound = lazy(() => import('./pages/NotFound'));
+const ChangePassword = lazy(() => import('./pages/ChangePassword'));
+const ApiLab = lazy(() => import('./pages/ApiLab'));
 
 export default function App() {
   return (
@@ -32,17 +35,19 @@ export default function App() {
         <Route path="checkout" element={<Checkout />} />
         <Route path="wishlist" element={<Wishlist />} />
         <Route path="compare" element={<Compare />} />
-        <Route path="login" element={<Login />} />
-        <Route path="register" element={<Register />} />
-        <Route path="forgot-password" element={<ForgotPassword />} />
-        <Route path="reset-password" element={<ResetPassword />} />
+        <Route path="login" element={<GuestRoute><Login /></GuestRoute>} />
+        <Route path="register" element={<GuestRoute><Register /></GuestRoute>} />
+        <Route path="forgot-password" element={<GuestRoute><ForgotPassword /></GuestRoute>} />
+        <Route path="reset-password" element={<GuestRoute><ResetPassword /></GuestRoute>} />
         <Route element={<ProtectedRoute />}>
           <Route path="orders" element={<Orders />} />
           <Route path="orders/:id" element={<OrderDetail />} />
           <Route path="notifications" element={<Notifications />} />
           <Route path="profile" element={<Profile />} />
           <Route path="addresses" element={<Addresses />} />
+          <Route path="change-password" element={<ChangePassword />} />
         </Route>
+        <Route path="api-lab" element={<ApiLab />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
