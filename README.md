@@ -1,6 +1,6 @@
 # 🛒 ShoeStore — Website Thương Mại Điện Tử Bán Giày
 
-Website thương mại điện tử bán giày xây dựng bằng **React + Vite**, tập trung vào **Frontend**. Hiện tại dự án ở giai đoạn khởi tạo: cấu trúc thư mục, dữ liệu mô phỏng và khung ứng dụng đã sẵn sàng để phát triển từng tính năng.
+Website thương mại điện tử bán giày xây dựng bằng **React + Vite**, tập trung vào **Frontend** (thiết kế Kinetic). Dự án đã hoàn thiện đầy đủ luồng mua sắm phía client: tìm kiếm/lọc sản phẩm, xem chi tiết & tồn kho theo size, giỏ hàng + mini cart drawer, mã giảm giá, thanh toán & quản lý đơn hàng mô phỏng, tài khoản & phân quyền route.
 
 > **Về mô phỏng backend:** Dữ liệu sản phẩm được mô phỏng bằng **JSON**; giỏ hàng, danh sách yêu thích và lịch sử đơn hàng được lưu bằng **LocalStorage**. Chức năng đặt hàng và đăng nhập chỉ mang tính chất mô phỏng — **không** có hệ thống thanh toán hay xác thực thực tế, và **không** lưu mật khẩu trong LocalStorage.
 
@@ -27,31 +27,33 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | Giao diện trang chủ theo thiết kế Kinetic | ✅ | Hero, danh mục lọc sản phẩm, flash drop + countdown, tabs sản phẩm, công nghệ, cam kết, cộng đồng, newsletter |
 | Banner trang chủ liên kết chi tiết | ✅ | Ảnh Hero và Flash Drop mở đúng trang sản phẩm tương ứng |
 | Dữ liệu sản phẩm & thương hiệu JSON | ✅ | `src/data/`, 26 sản phẩm thuộc 5 thương hiệu; danh mục và nhãn được chuẩn hóa |
-| Giỏ hàng (thêm / sửa / xóa, lưu LocalStorage) | ✅ | `CartContext` |
+| Giỏ hàng & Mini Cart Drawer (thêm / sửa / xóa, lưu LocalStorage) | ✅ | `CartContext`, `CartItem`, `CartSummary`, `MiniCartDrawer` |
 | Danh sách yêu thích | ✅ | `WishlistContext`, tích hợp nút tim trên thẻ sản phẩm |
 | Sản phẩm đã xem gần đây | ✅ | Lưu tối đa 8 sản phẩm trong LocalStorage; hiển thị ở trang chủ và chi tiết |
-| Tìm kiếm, lọc theo thương hiệu, danh mục, giá, size, màu và khuyến mãi | ✅ | Trang Sản phẩm |
-| Sắp xếp và phân trang sản phẩm | ✅ | Tính trên kết quả sau khi lọc |
-| Chi tiết sản phẩm (chọn size) | ✅ | |
+| Tìm kiếm, lọc theo thương hiệu, danh mục, giá, size, màu và khuyến mãi | ✅ | `ProductFilter`, đồng bộ toàn bộ tham số lọc/sắp xếp/trang lên URL query |
+| Sắp xếp và phân trang sản phẩm | ✅ | `ProductSort`, `Pagination`, tính trên kết quả sau khi lọc |
+| Chi tiết sản phẩm (chọn size, phối màu, gallery zoom & lightbox) | ✅ | `ProductGallery`, đồng bộ phối màu qua `?color=` |
+| Tồn kho theo size & thông báo khi có hàng | ✅ | `stockService`, trừ tồn khi đặt hàng, đăng ký nhận báo có hàng |
 | Checkout nhiều bước & lịch sử đơn hàng (mô phỏng) | ✅ | Thông tin nhận hàng, giao hàng, thanh toán giả lập và xác nhận đơn; không có giao dịch thật |
 | Chi tiết đơn hàng (mô phỏng) | ✅ | Xem sản phẩm, phí, địa chỉ nhận và trạng thái đơn |
 | Thao tác đơn hàng (mô phỏng) | ✅ | Hủy đơn chờ xử lý, mua lại và cập nhật trạng thái để demo |
-| Đăng nhập / Đăng ký (mô phỏng) | ✅ | Khung AuthLayout hai cột, validate đầy đủ; mật khẩu không được lưu trữ |
+| Đăng nhập / Đăng ký & bảo vệ route (mô phỏng) | ✅ | `AuthLayout` hai cột, `ProtectedRoute` kèm điều hướng `next`; mật khẩu không được lưu trữ |
 | Hồ sơ người dùng (mô phỏng) | ✅ | Xem, sửa tên, email, số điện thoại; lưu LocalStorage |
 | Sổ địa chỉ giao hàng (mô phỏng) | ✅ | Thêm, sửa, xóa, chọn mặc định; chọn nhanh khi checkout |
 | Quên mật khẩu (mô phỏng) | ✅ | Hiển thị thông báo gửi email giả lập |
 | Đặt lại mật khẩu (mô phỏng) | ✅ | Trang `/reset-password`, nối từ luồng quên mật khẩu; mật khẩu mới không được lưu |
 | Đánh giá sản phẩm | ✅ | Điểm sao trung bình, danh sách nhận xét, form gửi đánh giá lưu LocalStorage |
 | Xem nhanh sản phẩm (Quick View) | ✅ | Nút xem nhanh trên ProductCard, modal xem ảnh, chọn size và mua nhanh |
-| Hướng dẫn đo kích cỡ giày (Size Guide) | ✅ | Modal bảng quy đổi size EU/US/UK/cm và các bước đo chân chuẩn |
+| Hướng dẫn đo kích cỡ giày & bộ tính size tự động | ✅ | `SizeGuideModal`: tính size theo chiều dài chân + bảng quy đổi EU/US/UK/cm |
 | Thanh tiến độ Freeship & voucher 1-click | ✅ | Giỏ hàng hiển thị thumbnail, tiến độ freeship 1.5tr và áp mã nhanh |
-| Tự động cuộn trang & nút Back to Top | ✅ | ScrollToTop khi đổi route và nút nổi BackToTop cuộn mượt |
-| Áp dụng mã giảm giá (mô phỏng) | ✅ | `couponService` + `CouponInput`; ô nhập mã ở giỏ hàng và checkout, giảm giá lưu vào đơn |
+| Tự động cuộn trang & nút Back to Top | ✅ | `ScrollToTop` khi đổi route và nút nổi `BackToTop` cuộn mượt |
+| Áp dụng mã giảm giá (mô phỏng) | ✅ | `couponService` + `CouponInput` + `CouponSuggestions`; giảm giá lưu vào đơn |
 | Thông báo nổi (toast) | ✅ | `ToastContext` + `ToastStack`; báo khi thêm vào giỏ, áp mã giảm giá |
 | Thông báo trong ứng dụng (mô phỏng) | ✅ | Chuông trên Navbar kèm số chưa đọc, trang `/notifications`; sinh khi đặt, hủy, đổi trạng thái đơn |
 | So sánh sản phẩm | ✅ | Tick chọn trên ProductCard, tối đa 4 sản phẩm; trang `/compare` dạng bảng, badge trên Navbar |
 | Gợi ý sản phẩm liên quan | ✅ | Ở trang chi tiết, chấm điểm theo thương hiệu, danh mục và nhãn chung |
-| Autocomplete tìm kiếm + lịch sử tìm kiếm | ✅ | Gợi ý khi gõ, điều hướng bằng bàn phím; lưu 5 từ khóa gần nhất trong LocalStorage |
+| Autocomplete tìm kiếm + lịch sử tìm kiếm & menu mobile | ✅ | Gợi ý khi gõ, điều hướng bằng bàn phím, lưu 5 từ khóa gần nhất; drawer mobile trên Navbar |
+| Trợ năng (Accessibility) & xử lý lỗi runtime | ✅ | `useFocusTrap` + `aria-modal` cho Modal/Drawer/Lightbox, skip-to-content link, `ErrorBoundary`, `Loading` |
 | Kết nối API backend thật + xác thực (JWT) | 📋 | Thay nội dung các hàm trong `services/` |
 
 ---
@@ -85,42 +87,58 @@ FE_Project/
 │
 ├── src/
 │   ├── components/          # Component tái sử dụng, chia theo nhóm
-│   │   ├── common/          #   Button, Modal, Pagination, Loading, SearchAutocomplete
-│   │   ├── layout/          #   Navbar, Footer, MainLayout.jsx
+│   │   ├── common/          #   Modal, Pagination, Loading, ErrorBoundary, ProtectedRoute, SearchAutocomplete, Skeleton, Toast, BackToTop, ScrollToTop
+│   │   ├── layout/          #   Navbar, Footer, MainLayout, AuthLayout
 │   │   ├── home/            #   8 section trang chủ (hero, flash drop, tabs...)
-│   │   ├── product/         #   ProductCard, ProductFilter, RelatedProducts...
+│   │   ├── product/         #   ProductCard, ProductFilter, ProductSort, ProductGallery, ProductReviews, QuickViewModal, SizeGuideModal, RelatedProducts, RecentlyViewed
 │   │   ├── compare/         #   CompareTable
-│   │   └── cart/            #   CartItem, CartSummary
+│   │   └── cart/            #   CartItem, CartSummary, MiniCartDrawer, CouponInput, CouponSuggestions, FreeShippingProgress
 │   │
 │   ├── pages/               # Các trang chính của website
 │   │   ├── Home.jsx             # Trang chủ
-│   │   ├── Products.jsx         # Danh sách sản phẩm (tìm kiếm, lọc)
-│   │   ├── ProductDetail.jsx    # Chi tiết sản phẩm, chọn size
+│   │   ├── Products.jsx         # Danh sách sản phẩm (tìm kiếm, lọc, sắp xếp, phân trang)
+│   │   ├── ProductDetail.jsx    # Chi tiết sản phẩm (size, màu, tồn kho, đánh giá)
 │   │   ├── Cart.jsx             # Giỏ hàng
 │   │   ├── Checkout.jsx         # Thanh toán (mô phỏng)
 │   │   ├── Wishlist.jsx         # Sản phẩm yêu thích
 │   │   ├── Compare.jsx          # So sánh sản phẩm
-│   │   ├── Login.jsx            # Đăng nhập giả lập
-│   │   ├── Register.jsx         # Đăng ký (đang phát triển)
+│   │   ├── Login.jsx            # Đăng nhập (mô phỏng)
+│   │   ├── Register.jsx         # Đăng ký (mô phỏng)
+│   │   ├── ForgotPassword.jsx   # Quên mật khẩu (mô phỏng)
+│   │   ├── ResetPassword.jsx    # Đặt lại mật khẩu (mô phỏng)
+│   │   ├── Profile.jsx          # Hồ sơ người dùng
+│   │   ├── Addresses.jsx        # Sổ địa chỉ giao hàng
 │   │   ├── Orders.jsx           # Lịch sử đơn hàng
+│   │   ├── OrderDetail.jsx      # Chi tiết & thao tác đơn hàng
+│   │   ├── Notifications.jsx    # Thông báo trong ứng dụng
 │   │   └── NotFound.jsx         # Trang 404
 │   │
 │   ├── context/             # Trạng thái dùng chung
-│   │   ├── CartContext.jsx      # Giỏ hàng + custom hook useCart()
-│   │   ├── WishlistContext.jsx  # Yêu thích + useWishlist()
-│   │   ├── CompareContext.jsx   # So sánh sản phẩm + useCompare()
-│   │   └── AuthContext.jsx      # Tài khoản giả lập + useAuth()
+│   │   ├── CartContext.jsx          # Giỏ hàng + Mini Cart Drawer (`useCart`)
+│   │   ├── WishlistContext.jsx      # Yêu thích (`useWishlist`)
+│   │   ├── CompareContext.jsx       # So sánh sản phẩm (`useCompare`)
+│   │   ├── AuthContext.jsx          # Tài khoản mô phỏng (`useAuth`)
+│   │   ├── AddressContext.jsx       # Sổ địa chỉ (`useAddresses`)
+│   │   ├── NotificationContext.jsx  # Thông báo (`useNotifications`)
+│   │   ├── RecentlyViewedContext.jsx# Đã xem gần đây (`useRecentlyViewed`)
+│   │   └── ToastContext.jsx         # Toast nổi (`useToast`)
 │   │
 │   ├── hooks/               # React Hook tự viết
 │   │   ├── useLocalStorage.js   # Đồng bộ state với LocalStorage
 │   │   ├── useDebounce.js       # Debounce cho ô tìm kiếm
+│   │   ├── useDocumentTitle.js  # Cập nhật tiêu đề tab theo trang
+│   │   ├── useFocusTrap.js      # Giữ vòng Tab trong Modal / Drawer / Lightbox
+│   │   ├── useScrollReveal.js   # Hiệu ứng hiện phần tử khi cuộn
 │   │   ├── useSearchHistory.js  # Lưu / xóa lịch sử từ khóa tìm kiếm
 │   │   └── useCountdown.js      # Đếm ngược cho khối Flash Drop
 │   │
 │   ├── services/            # Truy xuất và xử lý dữ liệu
 │   │   ├── productService.js    # Sản phẩm, thương hiệu (hiện đọc JSON)
 │   │   ├── cartService.js       # Tính tổng tiền, số lượng
-│   │   └── orderService.js      # Lưu / đọc đơn hàng (LocalStorage)
+│   │   ├── couponService.js     # Kiểm tra và tính giảm giá mã voucher
+│   │   ├── orderService.js      # Lưu / đọc / cập nhật đơn hàng (LocalStorage)
+│   │   ├── reviewService.js     # Lưu / đọc đánh giá sản phẩm
+│   │   └── stockService.js      # Tồn kho theo size & đăng ký báo có hàng
 │   │
 │   ├── data/                # Dữ liệu JSON mô phỏng
 │   │   ├── products.json        # Danh sách giày
@@ -129,6 +147,7 @@ FE_Project/
 │   │
 │   ├── utils/               # Hàm tiện ích dùng chung
 │   │   ├── formatPrice.js       # Định dạng tiền VND
+│   │   ├── productLabels.js     # Nhãn badge / trạng thái sản phẩm
 │   │   ├── validators.js        # Kiểm tra email, số điện thoại...
 │   │   └── constants.js         # Hằng số (khóa LocalStorage, đơn vị tiền)
 │   │
@@ -137,7 +156,7 @@ FE_Project/
 │   │   ├── global.css
 │   │   └── responsive.css
 │   │
-│   ├── App.jsx              # Định nghĩa routes
+│   ├── App.jsx              # Định nghĩa routes (kèm lazy loading)
 │   └── main.jsx             # Điểm khởi động, bọc các Provider
 │
 ├── index.html               # HTML gốc (Vite)
@@ -150,8 +169,7 @@ FE_Project/
 **Lưu ý:**
 
 - Component dạng thư mục (ví dụ `ProductCard/`) chứa `ProductCard.jsx` và `ProductCard.css` riêng.
-- Các thư mục `common/`, `product/`, `cart/` hiện chỉ tạo sẵn khung — **chưa cần tạo tất cả component ngay từ đầu**, thêm dần theo nhu cầu.
-- `package-lock.json` sẽ xuất hiện sau lần chạy `npm install` đầu tiên.
+- `package-lock.json` được tạo tự động khi chạy `npm install`.
 
 ---
 
