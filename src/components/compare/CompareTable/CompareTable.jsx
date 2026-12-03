@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom';
 import { useCart } from '../../../context/CartContext';
 import { useCompare } from '../../../context/CompareContext';
 import { useToast } from '../../../context/ToastContext';
-import { getBrandName } from '../../../services/productService';
+import useCatalog from '../../../hooks/useCatalog';
 import formatPrice from '../../../utils/formatPrice';
 import homepage from '../../../data/homepage.json';
 import './CompareTable.css';
@@ -22,6 +22,7 @@ function getCategoryName(categoryId) {
 }
 
 export default function CompareTable({ products }) {
+  const { getBrandName } = useCatalog();
   const { removeCompare } = useCompare();
   const { addItem } = useCart();
   const { showToast } = useToast();

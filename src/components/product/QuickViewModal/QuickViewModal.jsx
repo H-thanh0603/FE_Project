@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import Modal from '../../common/Modal/Modal';
 import { useCart } from '../../../context/CartContext';
 import { useToast } from '../../../context/ToastContext';
-import { getBrandName } from '../../../services/productService';
+import useCatalog from '../../../hooks/useCatalog';
 import formatPrice from '../../../utils/formatPrice';
 import './QuickViewModal.css';
 
@@ -15,6 +15,7 @@ import './QuickViewModal.css';
  * @param {() => void} props.onClose
  */
 export default function QuickViewModal({ product, isOpen, onClose }) {
+  const { getBrandName } = useCatalog();
   const { addItem } = useCart();
   const { showToast } = useToast();
   const [selectedSize, setSelectedSize] = useState(null);

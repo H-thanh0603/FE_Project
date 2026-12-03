@@ -2,7 +2,7 @@
 
 Website thương mại điện tử bán giày xây dựng bằng **React + Vite**, tập trung vào **Frontend** (thiết kế Kinetic). Dự án đã hoàn thiện đầy đủ luồng mua sắm phía client: tìm kiếm/lọc sản phẩm, xem chi tiết & tồn kho theo size, giỏ hàng + mini cart drawer, mã giảm giá, thanh toán & quản lý đơn hàng mô phỏng, tài khoản & phân quyền route.
 
-> **Về mô phỏng backend:** Dữ liệu sản phẩm được mô phỏng bằng **JSON**; giỏ hàng, danh sách yêu thích và lịch sử đơn hàng được lưu bằng **LocalStorage**. Chức năng đặt hàng và đăng nhập chỉ mang tính chất mô phỏng — **không** có hệ thống thanh toán hay xác thực thực tế. Mật khẩu được băm bằng **PBKDF2 (Web Crypto)** trong trình duyệt, chỉ lưu hash + salt — đây vẫn là bản mô phỏng frontend, không thay thế backend thật.
+> **Về mô phỏng backend:** Frontend gọi **Fetch API qua RTK Query** đến `/api/products` và `/api/brands`; **MSW** chặn request và trả dữ liệu JSON ngay trong trình duyệt, không cần backend riêng. **Redux Toolkit** quản lý giỏ hàng, coupon và mini cart drawer; giỏ hàng, danh sách yêu thích và lịch sử đơn hàng được lưu bằng **LocalStorage**. Chức năng đặt hàng và đăng nhập vẫn mô phỏng, không có thanh toán hay xác thực thực tế. Mật khẩu được băm bằng **PBKDF2 (Web Crypto)** trong trình duyệt; đây không thay thế backend thật.
 
 ---
 
@@ -27,7 +27,9 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | Giao diện trang chủ theo thiết kế Kinetic | ✅ | Hero, danh mục lọc sản phẩm, flash drop + countdown, tabs sản phẩm, công nghệ, cam kết, cộng đồng, newsletter |
 | Banner trang chủ liên kết chi tiết | ✅ | Ảnh Hero và Flash Drop mở đúng trang sản phẩm tương ứng |
 | Dữ liệu sản phẩm & thương hiệu JSON | ✅ | `src/data/`, 26 sản phẩm thuộc 5 thương hiệu; danh mục và nhãn được chuẩn hóa |
-| Giỏ hàng & Mini Cart Drawer (thêm / sửa / xóa, lưu LocalStorage) | ✅ | `CartContext`, `CartItem`, `CartSummary`, `MiniCartDrawer` |
+| Giỏ hàng & Mini Cart Drawer (thêm / sửa / xóa, lưu LocalStorage) | ✅ | Redux `cartSlice`; hook `useCart` giữ nguyên cách gọi cho các component |
+| Hoàn tác xóa sản phẩm khỏi giỏ | ✅ | Toast có nút Hoàn tác trong 5 giây trên trang giỏ hàng và mini cart; khôi phục size, phối màu, số lượng; hết hiệu lực khi tải lại trang, xóa toàn bộ giỏ hoặc đặt hàng |
+| Giao tiếp API & cache danh mục | ✅ | Fetch API qua RTK Query, MSW giả lập HTTP, có trạng thái tải / lỗi / thử lại |
 | Danh sách yêu thích | ✅ | `WishlistContext`, tích hợp nút tim trên thẻ sản phẩm |
 | Sản phẩm đã xem gần đây | ✅ | Lưu tối đa 8 sản phẩm trong LocalStorage; hiển thị ở trang chủ và chi tiết |
 | Tìm kiếm, lọc theo thương hiệu, danh mục, giá, size, màu và khuyến mãi | ✅ | `ProductFilter`, đồng bộ toàn bộ tham số lọc/sắp xếp/trang lên URL query |
@@ -65,12 +67,15 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | [React](https://react.dev/) | Thư viện xây dựng giao diện (phiên bản theo `package.json`) |
 | [Vite](https://vite.dev/) | Công cụ build và dev server |
 | [React Router](https://reactrouter.com/) | Điều hướng giữa các trang |
-| [Context API](https://react.dev/learn/scaling-up-with-reducer-and-context) | Quản lý trạng thái dùng chung (giỏ hàng, yêu thích, tài khoản) |
+| [Redux Toolkit](https://redux-toolkit.js.org/) + React Redux | Quản lý giỏ hàng, coupon, trạng thái drawer; hỗ trợ Redux DevTools |
+| [RTK Query](https://redux-toolkit.js.org/rtk-query/overview) + Fetch API | Gọi API sản phẩm / thương hiệu, cache response và quản lý trạng thái request |
+| [MSW](https://mswjs.io/docs/integrations/browser/) | Giả lập HTTP bằng Service Worker, dùng lại router `mockApi.js` |
+| [Context API](https://react.dev/learn/scaling-up-with-reducer-and-context) | Yêu thích, tài khoản và các trạng thái dùng chung còn lại |
 | CSS thuần + CSS Variables | Biến giao diện, responsive |
 | Google Fonts | Be Vietnam Pro (toàn bộ giao diện), Material Symbols (icon) |
 | JSON + LocalStorage | Mô phỏng dữ liệu và lưu trữ phía người dùng |
 
-> **Axios** chưa cần thiết ở giai đoạn này — chỉ bổ sung khi dự án kết nối backend thật (xem mục [Tiến độ tính năng](#-tiến-độ-tính-năng)).
+> Dự án dùng **Fetch API** thông qua `fetchBaseQuery` của RTK Query, không dùng Axios. Mock API được bật cho cả dev và bản build demo; mở bằng **localhost hoặc HTTPS** để Service Worker hoạt động.
 
 ---
 
@@ -114,7 +119,7 @@ FE_Project/
 │   │   └── NotFound.jsx         # Trang 404
 │   │
 │   ├── context/             # Trạng thái dùng chung
-│   │   ├── CartContext.jsx          # Giỏ hàng + Mini Cart Drawer (`useCart`)
+│   │   ├── CartContext.jsx          # Hook `useCart` đọc / dispatch Redux
 │   │   ├── WishlistContext.jsx      # Yêu thích (`useWishlist`)
 │   │   ├── CompareContext.jsx       # So sánh sản phẩm (`useCompare`)
 │   │   ├── AuthContext.jsx          # Tài khoản mô phỏng (`useAuth`)
@@ -124,6 +129,7 @@ FE_Project/
 │   │   └── ToastContext.jsx         # Toast nổi (`useToast`)
 │   │
 │   ├── hooks/               # React Hook tự viết
+│   │   ├── useCatalog.js        # Đọc danh mục đã cache trong Redux bằng RTK Query
 │   │   ├── useLocalStorage.js   # Đồng bộ state với LocalStorage
 │   │   ├── useDebounce.js       # Debounce cho ô tìm kiếm
 │   │   ├── useDocumentTitle.js  # Cập nhật tiêu đề tab theo trang
@@ -133,13 +139,15 @@ FE_Project/
 │   │   └── useCountdown.js      # Đếm ngược cho khối Flash Drop
 │   │
 │   ├── services/            # Truy xuất và xử lý dữ liệu
-│   │   ├── productService.js    # Sản phẩm, thương hiệu (hiện đọc JSON)
+│   │   ├── productService.js    # RTK Query endpoints gọi GET products / brands
 │   │   ├── cartService.js       # Tính tổng tiền, số lượng
 │   │   ├── couponService.js     # Kiểm tra và tính giảm giá mã voucher
 │   │   ├── orderService.js      # Lưu / đọc / cập nhật đơn hàng (LocalStorage)
 │   │   ├── reviewService.js     # Lưu / đọc đánh giá sản phẩm
 │   │   └── stockService.js      # Tồn kho theo size & đăng ký báo có hàng
 │   │
+│   ├── store/               # Redux store, cartSlice, lưu / khôi phục giỏ hàng
+│   ├── mocks/               # MSW browser worker, kết nối request với mockApi.js
 │   ├── data/                # Dữ liệu JSON mô phỏng
 │   │   ├── products.json        # Danh sách giày
 │   │   ├── brands.json          # Thương hiệu
@@ -177,7 +185,7 @@ FE_Project/
 
 ### Yêu cầu
 
-- **Node.js**: dùng phiên bản **LTS** đáp ứng yêu cầu của [Vite](https://vite.dev/guide/) (kiểm tra bằng `node -v`).
+- **Node.js**: dùng **22.13 trở lên** để chạy dependencies và test runner (kiểm tra bằng `node -v`).
 
 ### Các bước
 
@@ -202,6 +210,16 @@ Sau đó mở địa chỉ mà Vite hiển thị trên terminal — thông thư�
 | `npm run dev` | Dev server với hot-reload |
 | `npm run build` | Build bản production vào `dist/` |
 | `npm run preview` | Xem trước bản build production |
+| `npm test` | Kiểm tra Redux giỏ hàng, Fetch API, cache và lỗi response |
+
+### Kiểm tra API và Redux trong 1 phút
+
+1. Chạy `npm run dev`, mở `/products`.
+2. Mở DevTools → Network → Fetch/XHR: xem `GET /api/products` và `GET /api/brands` trả JSON với status `200` qua Service Worker.
+3. Thêm một sản phẩm vào giỏ, mở Redux DevTools nếu đã cài extension: xem action `cart/addItem` và state `cart` / `catalogApi`.
+4. Tải lại trang: số lượng và coupon được khôi phục từ LocalStorage.
+
+Luồng dữ liệu: component → `useCatalog` → cache RTK Query → Fetch API → MSW → router `mockApi.js` → JSON / LocalStorage. `CatalogGate` đợi tải xong trước khi hiển thị ứng dụng và cung cấp nút **Thử lại** khi request lỗi.
 
 ---
 
@@ -210,7 +228,7 @@ Sau đó mở địa chỉ mà Vite hiển thị trên terminal — thông thư�
 - **Component**: đặt tên `PascalCase`; component lớn đặt trong thư mục riêng kèm file CSS cùng tên.
 - **Hook / hàm tiện ích**: `camelCase`; tên hook luôn bắt đầu bằng `use`.
 - **Context**: tách `Provider` và custom hook (ví dụ `useCart()`) để component chỉ dùng hook, không import context trực tiếp.
-- **Dữ liệu**: component chỉ truy cập dữ liệu qua `services/`, không import trực tiếp JSON — giúp sau này thay bằng API thật mà không sửa UI.
+- **Dữ liệu danh mục**: component dùng `useCatalog`, dữ liệu được tải qua các endpoint trong `services/productService.js`; không import JSON sản phẩm trực tiếp vào component.
 - **Catalog**: mỗi sản phẩm có một `category` chính (`running`, `streetwear`, `basketball`, `limited`) và mảng `tags` riêng cho nhãn như `new`, `bestseller`, `sale`; ảnh chưa có dùng chuỗi rỗng và hiển thị placeholder.
 - **LocalStorage**: chỉ dùng khóa khai báo trong `utils/constants.js`.
 - **Style**: dùng CSS Variables trong `styles/variables.css`, tránh hardcode màu và khoảng cách.

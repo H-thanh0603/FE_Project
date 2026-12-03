@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { getProducts, getBrands } from '../services/productService';
+import useCatalog from '../hooks/useCatalog';
 import useDebounce from '../hooks/useDebounce';
 import ProductCardSkeleton from '../components/common/Skeleton/ProductCardSkeleton';
 import useDocumentTitle from '../hooks/useDocumentTitle';
@@ -35,6 +35,7 @@ function matchesStatus(product, status) {
 }
 
 export default function Products() {
+  const { getProducts, getBrands } = useCatalog();
   useDocumentTitle('Tất cả sản phẩm');
   const products = getProducts();
   const brands = getBrands();

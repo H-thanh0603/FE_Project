@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
-import { getProductById, getBrandName } from '../services/productService';
+import useCatalog from '../hooks/useCatalog';
 import {
   getProductStockMap,
   isSubscribedRestock,
@@ -23,6 +23,7 @@ import RelatedProducts from '../components/product/RelatedProducts/RelatedProduc
 import ProductGallery from '../components/product/ProductGallery/ProductGallery';
 
 export default function ProductDetail() {
+  const { getProductById, getBrandName } = useCatalog();
   const { id } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const product = getProductById(id);

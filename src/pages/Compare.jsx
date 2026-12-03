@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom';
-import { getProductById } from '../services/productService';
+import useCatalog from '../hooks/useCatalog';
 import { useCompare, MAX_COMPARE } from '../context/CompareContext';
 import CompareTable from '../components/compare/CompareTable/CompareTable';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 
 export default function Compare() {
+  const { getProductById } = useCatalog();
   useDocumentTitle('So sánh sản phẩm');
   const { productIds, clearCompare } = useCompare();
   const products = productIds.map(getProductById).filter(Boolean);

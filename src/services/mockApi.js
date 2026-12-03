@@ -2,7 +2,7 @@
  * Mock API Router — chạy hoàn toàn trong browser.
  *
  * Dùng `request({ method, url, body, headers })` giống như Postman.
- * Không cần chạy server riêng, không cần MSW.
+ * Không cần chạy server riêng; MSW dùng lại router này cho Fetch API.
  *
  * Dữ liệu gốc đọc từ file JSON, lưu vào LocalStorage.
  * Khi reload vẫn giữ các thay đổi (thêm/sửa/xoá).
@@ -425,51 +425,3 @@ export async function request({ method = 'GET', url, body, headers = {} }) {
     };
   }
 }
-
-/**
- * Xoá toàn bộ dữ liệu trong mock DB và khởi tạo lại từ file gốc.
- */
-export function resetDb() {
-  localStorage.removeItem(DB_KEY);
-  loadDb();
-}
-
-/**
- * Danh sách endpoint mẫu để hiển thị trên UI.
- */
-export const ENDPOINTS = [
-  { method: 'GET', path: '/api/products', desc: 'Danh sách sản phẩm (hỗ trợ ?category=&brandId=&search=&tag=&_sort=)' },
-  { method: 'GET', path: '/api/products/:id', desc: 'Chi tiết sản phẩm' },
-  { method: 'POST', path: '/api/products', desc: 'Thêm sản phẩm mới' },
-  { method: 'PUT', path: '/api/products/:id', desc: 'Cập nhật toàn bộ sản phẩm' },
-  { method: 'PATCH', path: '/api/products/:id', desc: 'Cập nhật một phần sản phẩm' },
-  { method: 'DELETE', path: '/api/products/:id', desc: 'Xoá sản phẩm' },
-  { method: 'GET', path: '/api/brands', desc: 'Danh sách thương hiệu' },
-  { method: 'GET', path: '/api/cart', desc: 'Xem giỏ hàng' },
-  { method: 'POST', path: '/api/cart/items', desc: 'Thêm item vào giỏ' },
-  { method: 'PATCH', path: '/api/cart/items/:id', desc: 'Sửa item trong giỏ' },
-  { method: 'DELETE', path: '/api/cart/items/:id', desc: 'Xoá item khỏi giỏ' },
-  { method: 'GET', path: '/api/orders', desc: 'Danh sách đơn hàng' },
-  { method: 'POST', path: '/api/orders', desc: 'Tạo đơn hàng mới' },
-  { method: 'GET', path: '/api/orders/:id', desc: 'Chi tiết đơn hàng' },
-  { method: 'PATCH', path: '/api/orders/:id/status', desc: 'Cập nhật trạng thái đơn hàng' },
-  { method: 'POST', path: '/api/auth/login', desc: 'Đăng nhập (email + password)' },
-  { method: 'POST', path: '/api/auth/register', desc: 'Đăng ký tài khoản' },
-  { method: 'GET', path: '/api/auth/me', desc: 'Thông tin người dùng hiện tại' },
-  { method: 'GET', path: '/api/reviews', desc: 'Danh sách đánh giá (?productId=)' },
-  { method: 'POST', path: '/api/reviews', desc: 'Thêm đánh giá' },
-  { method: 'POST', path: '/api/coupons/validate', desc: 'Kiểm tra mã giảm giá' },
-  { method: 'GET', path: '/api/notifications', desc: 'Danh sách thông báo' },
-  { method: 'POST', path: '/api/notifications', desc: 'Tạo thông báo' },
-];
-
-/**
- * Màu sắc tương ứng với method.
- */
-export const METHOD_COLORS = {
-  GET: '#61affe',
-  POST: '#49cc90',
-  PUT: '#fca130',
-  PATCH: '#50e3c2',
-  DELETE: '#f93e3e',
-};

@@ -4,6 +4,7 @@ import { useCart } from '../../../context/CartContext';
 import useFocusTrap from '../../../hooks/useFocusTrap';
 import FreeShippingProgress from '../FreeShippingProgress/FreeShippingProgress';
 import formatPrice from '../../../utils/formatPrice';
+import ToastStack from '../../common/Toast/ToastStack';
 import './MiniCartDrawer.css';
 
 export default function MiniCartDrawer() {
@@ -78,6 +79,7 @@ export default function MiniCartDrawer() {
             <span className="icon">close</span>
           </button>
         </div>
+        <ToastStack />
 
         {items.length > 0 && (
           <div className="mini-cart-shipping">

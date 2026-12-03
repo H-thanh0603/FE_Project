@@ -4,12 +4,13 @@ import { useCart } from '../../../context/CartContext';
 import { useWishlist } from '../../../context/WishlistContext';
 import { useCompare, MAX_COMPARE } from '../../../context/CompareContext';
 import { useToast } from '../../../context/ToastContext';
-import { getBrandName } from '../../../services/productService';
+import useCatalog from '../../../hooks/useCatalog';
 import formatPrice from '../../../utils/formatPrice';
 import { getProductBadge } from '../../../utils/productLabels';
 import './ProductCard.css';
 
 export default function ProductCard({ product, onQuickView }) {
+  const { getBrandName } = useCatalog();
   const { addItem } = useCart();
   const { isWishlisted, toggleWishlist } = useWishlist();
   const { isComparing, toggleCompare, isFull } = useCompare();

@@ -1,52 +1,28 @@
-import products from '../data/products.json';
-import brands from '../data/brands.json';
+import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
 
-/**
- * Hiện tại dữ liệu đọc từ JSON mô phỏng trong `data/`.
- * Khi có backend thật, chỉ cần thay thân các hàm này bằng lời gọi API
- * (ví dụ dùng Axios) — các component không cần thay đổi.
- */
+const fetchApi = fetchBaseQuery({ baseUrl: `${import.meta.env?.BASE_URL ?? '/'}api/`, timeout: 10000 });
 
-export function getProducts() {
-  return products;
-}
+export const catalogApi = createApi({
+  reducerPath: 'catalogApi',
+  baseQuery: async (url, api, extraOptions) => {
+    const result = await fetchApi(url, api, extraOptions);
+    if (result.error) return result;
+    const valid = Array.isArray(result.data) && result.data.every((item) =>
+      item && typeof item.id === 'string' && typeof item.name === 'string' &&
+      (url !== 'products' || (
+        typeof item.brandId === 'string' && typeof item.category === 'string' &&
+        Number.isFinite(item.price) && item.price >= 0 &&
+        Array.isArray(item.tags) && item.tags.every((tag) => typeof tag === 'string') &&
+        Array.isArray(item.sizes) && item.sizes.every(Number.isFinite) &&
+        Array.isArray(item.colors) && item.colors.every((color) => typeof color === 'string')
+      )),
+    );
+    return valid ? result : { error: { status: 'CUSTOM_ERROR', error: 'Dữ liệu danh mục không hợp lệ.' } };
+  },
+  endpoints: (builder) => ({
+    getProducts: builder.query({ query: () => 'products' }),
+    getBrands: builder.query({ query: () => 'brands' }),
+  }),
+});
 
-export function getProductById(id) {
-  return products.find((product) => product.id === id) || null;
-}
-
-export function getBrands() {
-  return brands;
-}
-
-export function getBrandName(brandId) {
-  return brands.find((brand) => brand.id === brandId)?.name || 'Khác';
-}
-
-/**
- * Gợi ý sản phẩm liên quan: cùng thương hiệu +3, cùng danh mục +2,
- * mỗi tag chung +1; hòa điểm thì ưu tiên đánh giá cao hơn.
- */
-export function getRelatedProducts(productId, limit = 4) {
-  const product = getProductById(productId);
-  if (!product) return [];
-
-  const scoreOf = (candidate) => {
-    let points = 0;
-    if (candidate.brandId === product.brandId) points += 3;
-    if (candidate.category === product.category) points += 2;
-    points += candidate.tags.filter((tag) => product.tags.includes(tag)).length;
-    return points;
-  };
-
-  return products
-    .filter((candidate) => candidate.id !== productId)
-    .map((candidate) => ({ candidate, points: scoreOf(candidate) }))
-    .filter(({ points }) => points > 0)
-    .sort(
-      (a, b) =>
-        b.points - a.points || (b.candidate.rating ?? 0) - (a.candidate.rating ?? 0),
-    )
-    .slice(0, limit)
-    .map(({ candidate }) => candidate);
-}
+export const { useGetProductsQuery, useGetBrandsQuery } = catalogApi;

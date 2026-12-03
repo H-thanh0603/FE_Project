@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import homepage from '../../data/homepage.json';
-import { getProducts } from '../../services/productService';
+import useCatalog from '../../hooks/useCatalog';
 import ProductCard from '../product/ProductCard/ProductCard';
 import QuickViewModal from '../product/QuickViewModal/QuickViewModal';
 
 export default function FeaturedProducts() {
+  const { getProducts } = useCatalog();
   const { featured } = homepage;
   const products = getProducts();
   const [tab, setTab] = useState(featured.tabs[0]?.id ?? 'new');
@@ -12,7 +13,7 @@ export default function FeaturedProducts() {
 
   const filtered = useMemo(
     () => products.filter((product) => product.tags.includes(tab)),
-    [tab],
+    [products, tab],
   );
 
   return (

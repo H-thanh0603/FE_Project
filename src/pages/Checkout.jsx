@@ -5,7 +5,7 @@ import { useAuth } from '../context/AuthContext';
 import { useAddresses } from '../context/AddressContext';
 import { useNotifications } from '../context/NotificationContext';
 import { saveOrder } from '../services/orderService';
-import { getProductById } from '../services/productService';
+import useCatalog from '../hooks/useCatalog';
 import { deductStockForItems } from '../services/stockService';
 import CouponInput from '../components/cart/CouponInput/CouponInput';
 import useDocumentTitle from '../hooks/useDocumentTitle';
@@ -40,6 +40,7 @@ function getCustomerError(form) {
 }
 
 export default function Checkout() {
+  const { getProductById } = useCatalog();
   useDocumentTitle('Thanh toán');
   const { items, total, clearCart, coupon, discount } = useCart();
   const { user } = useAuth();

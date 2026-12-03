@@ -18,6 +18,14 @@ export default function ToastStack() {
         <div key={toast.id} className={`toast toast--${toast.type}`}>
           <span className="icon toast-icon">{TOAST_ICONS[toast.type] ?? 'info'}</span>
           <span className="toast-message">{toast.message}</span>
+          {toast.action && (
+            <button type="button" className="toast-action" onClick={() => {
+              toast.action.onClick();
+              dismissToast(toast.id);
+            }}>
+              {toast.action.label}
+            </button>
+          )}
           <button
             type="button"
             className="toast-close"

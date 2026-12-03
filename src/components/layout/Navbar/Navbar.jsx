@@ -105,9 +105,6 @@ export default function Navbar() {
             <NavLink to="/orders" className={navLinkClass}>
               Đơn hàng
             </NavLink>
-            <NavLink to="/api-lab" className={navLinkClass}>
-              API Lab
-            </NavLink>
           </nav>
 
           <div className="nav-search">
@@ -216,9 +213,6 @@ export default function Navbar() {
               </NavLink>
               <NavLink to="/notifications" className={navLinkClass}>
                 Thông báo {unreadCount > 0 ? `(${unreadCount})` : ''}
-              </NavLink>
-              <NavLink to="/api-lab" className={navLinkClass}>
-                API Lab
               </NavLink>
             </nav>
 

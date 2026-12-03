@@ -1,8 +1,9 @@
-import { getRelatedProducts } from '../../../services/productService';
+import useCatalog from '../../../hooks/useCatalog';
 import ProductCard from '../ProductCard/ProductCard';
 import './RelatedProducts.css';
 
 export default function RelatedProducts({ productId }) {
+  const { getRelatedProducts } = useCatalog();
   const products = getRelatedProducts(productId);
   if (products.length === 0) return null;
 

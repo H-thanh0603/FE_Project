@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getProducts, getBrandName } from '../../../services/productService';
+import useCatalog from '../../../hooks/useCatalog';
 import useSearchHistory from '../../../hooks/useSearchHistory';
 import formatPrice from '../../../utils/formatPrice';
 import './SearchAutocomplete.css';
@@ -13,13 +13,14 @@ export default function SearchAutocomplete({
   onSubmit = null,
   placeholder = 'Tìm kiếm...',
 }) {
+  const { getProducts, getBrandName } = useCatalog();
   const navigate = useNavigate();
   const listboxId = useId();
   const { history, addTerm, clearHistory } = useSearchHistory();
   const [isOpen, setIsOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const wrapperRef = useRef(null);
-  const products = useMemo(() => getProducts(), []);
+  const products = getProducts();
   const query = value.trim().toLowerCase();
 
   const suggestions = useMemo(() => {
@@ -38,7 +39,7 @@ export default function SearchAutocomplete({
         label: product.name,
         meta: `${getBrandName(product.brandId)} · ${formatPrice(product.price)}`,
       }));
-  }, [products, query]);
+  }, [products, query, getBrandName]);
 
   // Ô trống thì gợi ý lịch sử, có từ khóa thì gợi ý sản phẩm
   const items = query

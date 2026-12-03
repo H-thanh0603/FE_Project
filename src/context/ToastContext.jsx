@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 
 /**
  * Thông báo nổi (toast) dùng chung toàn ứng dụng.
@@ -11,18 +11,34 @@ const AUTO_DISMISS_MS = 3000;
 export function ToastProvider({ children }) {
   const [toasts, setToasts] = useState([]);
   const idRef = useRef(0);
+  const timersRef = useRef(new Map());
+
+  useEffect(() => () => {
+    for (const { timer, onDismiss } of timersRef.current.values()) {
+      clearTimeout(timer);
+      onDismiss?.();
+    }
+    timersRef.current.clear();
+  }, []);
 
   const dismissToast = useCallback((id) => {
+    const entry = timersRef.current.get(id);
+    if (entry) {
+      clearTimeout(entry.timer);
+      timersRef.current.delete(id);
+      entry.onDismiss?.();
+    }
     setToasts((prev) => prev.filter((toast) => toast.id !== id));
   }, []);
 
   /** Hiện một toast; type: 'success' | 'error' | 'info' */
   const showToast = useCallback(
-    (message, type = 'success') => {
+    (message, type = 'success', { duration = AUTO_DISMISS_MS, action = null, onDismiss } = {}) => {
       idRef.current += 1;
       const id = idRef.current;
-      setToasts((prev) => [...prev, { id, message, type }]);
-      setTimeout(() => dismissToast(id), AUTO_DISMISS_MS);
+      setToasts((prev) => [...prev, { id, message, type, action }]);
+      const timer = setTimeout(() => dismissToast(id), duration);
+      timersRef.current.set(id, { timer, onDismiss });
       return id;
     },
     [dismissToast],

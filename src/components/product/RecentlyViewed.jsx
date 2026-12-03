@@ -1,8 +1,9 @@
-import { getProductById } from '../../services/productService';
+import useCatalog from '../../hooks/useCatalog';
 import { useRecentlyViewed } from '../../context/RecentlyViewedContext';
 import ProductCard from './ProductCard/ProductCard';
 
 export default function RecentlyViewed({ excludeProductId }) {
+  const { getProductById } = useCatalog();
   const { productIds, clearRecentlyViewed } = useRecentlyViewed();
   const products = productIds
     .filter((id) => id !== excludeProductId)
