@@ -126,16 +126,18 @@ export default function Navbar() {
               <span className="icon">notifications</span>
               {unreadCount > 0 && <span className="notif-badge">{unreadCount}</span>}
             </Link>
-            <button
-              type="button"
-              className="cart-link"
-              onClick={openDrawer}
-              aria-label={itemCount > 0 ? `Mở giỏ hàng, ${itemCount} sản phẩm` : 'Mở giỏ hàng'}
-            >
-              <span className="icon">shopping_bag</span>
-              <span className="cart-link-text">Giỏ hàng</span>
-              {itemCount > 0 && <span className="cart-badge">{itemCount}</span>}
-            </button>
+            {user && (
+              <button
+                type="button"
+                className="cart-link"
+                onClick={openDrawer}
+                aria-label={itemCount > 0 ? `Mở giỏ hàng, ${itemCount} sản phẩm` : 'Mở giỏ hàng'}
+              >
+                <span className="icon">shopping_bag</span>
+                <span className="cart-link-text">Giỏ hàng</span>
+                {itemCount > 0 && <span className="cart-badge">{itemCount}</span>}
+              </button>
+            )}
             <div className="nav-auth-desktop">
               {user ? (
                 <>

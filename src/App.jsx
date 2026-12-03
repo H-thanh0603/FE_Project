@@ -30,8 +30,6 @@ export default function App() {
         <Route index element={<Home />} />
         <Route path="products" element={<Products />} />
         <Route path="products/:id" element={<ProductDetail />} />
-        <Route path="cart" element={<Cart />} />
-        <Route path="checkout" element={<Checkout />} />
         <Route path="wishlist" element={<Wishlist />} />
         <Route path="compare" element={<Compare />} />
         <Route path="login" element={<GuestRoute><Login /></GuestRoute>} />
@@ -39,6 +37,8 @@ export default function App() {
         <Route path="forgot-password" element={<GuestRoute><ForgotPassword /></GuestRoute>} />
         <Route path="reset-password" element={<GuestRoute><ResetPassword /></GuestRoute>} />
         <Route element={<ProtectedRoute />}>
+          <Route path="cart" element={<Cart />} />
+          <Route path="checkout" element={<Checkout />} />
           <Route path="orders" element={<Orders />} />
           <Route path="orders/:id" element={<OrderDetail />} />
           <Route path="notifications" element={<Notifications />} />
