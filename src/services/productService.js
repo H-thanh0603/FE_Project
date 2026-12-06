@@ -1,6 +1,29 @@
 import { createApi, fetchBaseQuery } from '@reduxjs/toolkit/query/react';
+import { getApiBaseUrl } from './apiConfig.js';
 
-const fetchApi = fetchBaseQuery({ baseUrl: `${import.meta.env?.BASE_URL ?? '/'}api/`, timeout: 10000 });
+function readSessionToken() {
+  try {
+    const raw =
+      globalThis.localStorage?.getItem('shoe_store_session') ||
+      globalThis.sessionStorage?.getItem('shoe_store_session');
+    if (!raw) return null;
+    return JSON.parse(raw)?.token || null;
+  } catch {
+    return null;
+  }
+}
+
+const fetchApi = fetchBaseQuery({
+  baseUrl: getApiBaseUrl(),
+  timeout: 10000,
+  prepareHeaders: (headers) => {
+    const token = readSessionToken();
+    if (token && !headers.has('authorization')) {
+      headers.set('authorization', `Bearer ${token}`);
+    }
+    return headers;
+  },
+});
 
 export const catalogApi = createApi({
   reducerPath: 'catalogApi',

@@ -5,6 +5,7 @@ import App from './App';
 import { Provider } from 'react-redux';
 import { store } from './store';
 import CatalogGate from './components/common/CatalogGate';
+import { isMockApiEnabled } from './services/apiConfig';
 
 import { WishlistProvider } from './context/WishlistContext';
 import { AuthProvider } from './context/AuthContext';
@@ -22,13 +23,15 @@ const root = ReactDOM.createRoot(document.getElementById('root'));
 
 async function startApp() {
   try {
-    // Bản demo frontend dùng mock cả khi preview bản build, không cần backend.
-    const { worker } = await import('./mocks/browser');
-    await worker.start({
-      serviceWorker: { url: `${import.meta.env.BASE_URL}mockServiceWorker.js` },
-      onUnhandledRequest: 'bypass',
-      quiet: true,
-    });
+    if (isMockApiEnabled()) {
+      // Bản demo frontend dùng mock cả khi preview bản build, không cần backend.
+      const { worker } = await import('./mocks/browser');
+      await worker.start({
+        serviceWorker: { url: `${import.meta.env.BASE_URL}mockServiceWorker.js` },
+        onUnhandledRequest: 'bypass',
+        quiet: true,
+      });
+    }
     root.render(
       <React.StrictMode>
         <Provider store={store}>
