@@ -4,6 +4,7 @@ import {
   login as authLogin,
   register as authRegister,
   changePassword as authChangePassword,
+  ensureDemoAccount,
   validateToken,
   clearSession,
   updateProfileInfo,
@@ -16,9 +17,10 @@ export function AuthProvider({ children }) {
   const [status, setStatus] = useState('loading');
   const [loading, setLoading] = useState(true);
 
-  // Khởi tạo: load user info từ token
+  // Khởi tạo: seed tài khoản demo & load user info từ token
   useEffect(() => {
     const init = async () => {
+      await ensureDemoAccount();
       const payload = validateToken();
       if (payload) {
         try {

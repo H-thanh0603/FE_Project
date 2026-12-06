@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import AuthLayout from '../components/layout/AuthLayout';
 import { useAuth } from '../context/AuthContext';
+import { DEMO_ACCOUNT } from '../services/authService';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import { isEmail, isPassword } from '../utils/validators';
 
@@ -42,6 +43,16 @@ export default function Login() {
     }
     setErrors(next);
     return Object.keys(next).length === 0;
+  };
+
+  const fillDemoAccount = () => {
+    setForm((prev) => ({
+      ...prev,
+      email: DEMO_ACCOUNT.email,
+      password: DEMO_ACCOUNT.password,
+    }));
+    setErrors({});
+    setFormError('');
   };
 
   const handleSubmit = async (event) => {
@@ -145,6 +156,21 @@ export default function Login() {
           )}
         </button>
       </form>
+
+      <div className="auth-demo-box">
+        <div className="auth-demo-info">
+          <span className="auth-demo-label">Tài khoản demo</span>
+          <code>{DEMO_ACCOUNT.email} / {DEMO_ACCOUNT.password}</code>
+        </div>
+        <button
+          type="button"
+          className="btn btn--outline auth-demo-btn"
+          onClick={fillDemoAccount}
+          disabled={submitting}
+        >
+          Điền nhanh
+        </button>
+      </div>
 
       <p className="auth-switch">
         Chưa có tài khoản?{' '}

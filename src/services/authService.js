@@ -9,14 +9,30 @@
  * Khi có backend, toàn bộ file này thay bằng lời gọi API.
  */
 
-import { hashPassword, verifyPassword } from './authCrypto';
-import { STORAGE_KEYS } from '../utils/constants';
+import { hashPassword, verifyPassword } from './authCrypto.js';
+import { STORAGE_KEYS } from '../utils/constants.js';
+
+export const DEMO_ACCOUNT = {
+  id: 'user-demo-1',
+  name: 'Nguyễn Văn A',
+  email: 'user@example.com',
+  phone: '0912345678',
+  password: '123456',
+};
 
 /* ─── Helpers ──────────────────────────────────────────────────── */
 
+function getLocalStorage() {
+  return typeof globalThis !== 'undefined' ? globalThis.localStorage : null;
+}
+
+function getSessionStorage() {
+  return typeof globalThis !== 'undefined' ? globalThis.sessionStorage : null;
+}
+
 function load(key, fallback = null) {
   try {
-    const raw = localStorage.getItem(key) || sessionStorage.getItem(key);
+    const raw = getLocalStorage()?.getItem(key) || getSessionStorage()?.getItem(key);
     return raw ? JSON.parse(raw) : fallback;
   } catch {
     return fallback;
@@ -26,17 +42,17 @@ function load(key, fallback = null) {
 function save(key, value, remember = true) {
   const raw = JSON.stringify(value);
   if (remember) {
-    localStorage.setItem(key, raw);
-    sessionStorage.removeItem(key);
+    getLocalStorage()?.setItem(key, raw);
+    getSessionStorage()?.removeItem(key);
   } else {
-    sessionStorage.setItem(key, raw);
-    localStorage.removeItem(key);
+    getSessionStorage()?.setItem(key, raw);
+    getLocalStorage()?.removeItem(key);
   }
 }
 
 function remove(key) {
-  localStorage.removeItem(key);
-  sessionStorage.removeItem(key);
+  getLocalStorage()?.removeItem(key);
+  getSessionStorage()?.removeItem(key);
 }
 
 /* ─── Token ────────────────────────────────────────────────────── */
@@ -81,14 +97,51 @@ const ACCOUNTS_KEY = STORAGE_KEYS.ACCOUNTS;
 
 function loadAccounts() {
   try {
-    return JSON.parse(localStorage.getItem(ACCOUNTS_KEY)) || [];
+    return JSON.parse(getLocalStorage()?.getItem(ACCOUNTS_KEY)) || [];
   } catch {
     return [];
   }
 }
 
 function saveAccounts(list) {
-  localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(list));
+  getLocalStorage()?.setItem(ACCOUNTS_KEY, JSON.stringify(list));
+}
+
+let seedPromise = null;
+
+/**
+ * Đảm bảo luôn có sẵn 1 tài khoản demo (khớp mockApi.js) trên trình duyệt sạch.
+ */
+export async function ensureDemoAccount() {
+  const accounts = loadAccounts();
+  if (accounts.some((a) => a.email.toLowerCase() === DEMO_ACCOUNT.email)) {
+    return accounts;
+  }
+  if (!seedPromise) {
+    seedPromise = (async () => {
+      const current = loadAccounts();
+      if (current.some((a) => a.email.toLowerCase() === DEMO_ACCOUNT.email)) {
+        return current;
+      }
+      const auth = await hashPassword(DEMO_ACCOUNT.password);
+      const next = [
+        {
+          id: DEMO_ACCOUNT.id,
+          name: DEMO_ACCOUNT.name,
+          email: DEMO_ACCOUNT.email,
+          phone: DEMO_ACCOUNT.phone,
+          auth,
+          createdAt: '2026-01-01T00:00:00.000Z',
+        },
+        ...current,
+      ];
+      saveAccounts(next);
+      return next;
+    })().finally(() => {
+      seedPromise = null;
+    });
+  }
+  return seedPromise;
 }
 
 /* ─── Login / Register ─────────────────────────────────────────── */
@@ -99,7 +152,7 @@ function saveAccounts(list) {
  */
 export async function login({ email, password, remember = true }) {
   const normalized = email.trim().toLowerCase();
-  const accounts = loadAccounts();
+  const accounts = await ensureDemoAccount();
 
   if (!password) {
     return { ok: false, error: 'Vui lòng nhập mật khẩu.' };
