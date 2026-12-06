@@ -28,7 +28,7 @@ export default function ProductCard({ product, onQuickView }) {
   const handleAdd = () => {
     const result = addItem(product, size);
     if (!result.ok) {
-      showToast(result.error, 'info');
+      if (!result.requiresAuth) showToast(result.error, 'info');
       return;
     }
     setJustAdded(true);

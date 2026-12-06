@@ -1,4 +1,4 @@
-import { STORAGE_KEYS } from '../utils/constants';
+import { STORAGE_KEYS } from '../utils/constants.js';
 
 export const ORDER_STATUS = {
   PENDING: 'pending',
@@ -19,28 +19,40 @@ const NEXT_ORDER_STATUS = {
  * ⚠️ Đặt hàng chỉ mang tính mô phỏng — không có thanh toán hay lưu trữ thật.
  */
 
-export function getOrders() {
+function readAllOrders() {
   try {
-    return JSON.parse(localStorage.getItem(STORAGE_KEYS.ORDERS)) || [];
+    return JSON.parse(globalThis.localStorage?.getItem(STORAGE_KEYS.ORDERS)) || [];
   } catch {
     return [];
   }
 }
 
-export function getOrderById(orderId) {
-  return getOrders().find((order) => order.id === orderId) || null;
+function writeAllOrders(orders) {
+  globalThis.localStorage?.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
 }
 
-function replaceOrder(orderId, update) {
-  const orders = getOrders();
-  const index = orders.findIndex((order) => order.id === orderId);
+export function getOrders(ownerId = null) {
+  const all = readAllOrders();
+  if (!ownerId) return all;
+  return all.filter((order) => order.userId === ownerId);
+}
+
+export function getOrderById(orderId, ownerId = null) {
+  return getOrders(ownerId).find((order) => order.id === orderId) || null;
+}
+
+function replaceOrder(orderId, update, ownerId = null) {
+  const orders = readAllOrders();
+  const index = orders.findIndex(
+    (order) => order.id === orderId && (!ownerId || order.userId === ownerId),
+  );
   if (index < 0) return { ok: false, error: 'Không tìm thấy đơn hàng.' };
 
   const updatedOrder = update(orders[index]);
   if (!updatedOrder) return { ok: false, error: 'Trạng thái hiện tại không cho phép thao tác này.' };
 
   orders[index] = updatedOrder;
-  localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
+  writeAllOrders(orders);
   return { ok: true, order: updatedOrder };
 }
 
@@ -54,36 +66,45 @@ export function getNextOrderStatus(order) {
   return NEXT_ORDER_STATUS[order.status ?? ORDER_STATUS.PENDING] ?? null;
 }
 
-export function cancelOrder(orderId) {
-  return replaceOrder(orderId, (order) => {
-    if (!canCancelOrder(order)) return null;
-    return {
-      ...order,
-      status: ORDER_STATUS.CANCELLED,
-      cancelledAt: new Date().toISOString(),
-    };
-  });
+export function cancelOrder(orderId, ownerId = null) {
+  return replaceOrder(
+    orderId,
+    (order) => {
+      if (!canCancelOrder(order)) return null;
+      return {
+        ...order,
+        status: ORDER_STATUS.CANCELLED,
+        cancelledAt: new Date().toISOString(),
+      };
+    },
+    ownerId,
+  );
 }
 
-export function advanceOrderStatus(orderId) {
-  return replaceOrder(orderId, (order) => {
-    const nextStatus = getNextOrderStatus(order);
-    if (!nextStatus) return null;
-    return {
-      ...order,
-      status: nextStatus,
-      statusUpdatedAt: new Date().toISOString(),
-    };
-  });
+export function advanceOrderStatus(orderId, ownerId = null) {
+  return replaceOrder(
+    orderId,
+    (order) => {
+      const nextStatus = getNextOrderStatus(order);
+      if (!nextStatus) return null;
+      return {
+        ...order,
+        status: nextStatus,
+        statusUpdatedAt: new Date().toISOString(),
+      };
+    },
+    ownerId,
+  );
 }
 
-export function saveOrder(order) {
+export function saveOrder(order, ownerId = null) {
   const newOrder = {
     ...order,
+    ...(ownerId ? { userId: ownerId } : {}),
     id: `order-${Date.now()}`,
     createdAt: new Date().toISOString(),
   };
-  const orders = [newOrder, ...getOrders()];
-  localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(orders));
+  const orders = [newOrder, ...readAllOrders()];
+  writeAllOrders(orders);
   return newOrder;
 }

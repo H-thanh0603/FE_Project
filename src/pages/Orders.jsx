@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useNotifications } from '../context/NotificationContext';
 import useCatalog from '../hooks/useCatalog';
@@ -28,21 +29,27 @@ function getStatusLabel(status) {
 
 export default function Orders() {
   useDocumentTitle('Đơn hàng của bạn');
-  const [orders, setOrders] = useState(getOrders);
+  const { user } = useAuth();
+  const ownerId = user ? user.id ?? user.email.toLowerCase() : null;
+  const [orders, setOrders] = useState(() => getOrders(ownerId));
   const [confirmCancelId, setConfirmCancelId] = useState(null);
   const [actionMessage, setActionMessage] = useState('');
   const { addItem } = useCart();
   const { pushNotification } = useNotifications();
   const { getProductById } = useCatalog();
 
+  useEffect(() => {
+    setOrders(getOrders(ownerId));
+  }, [ownerId]);
+
   const handleCancel = (orderId) => {
-    const result = cancelOrder(orderId);
+    const result = cancelOrder(orderId, ownerId);
     if (!result.ok) {
       setActionMessage(result.error);
       return;
     }
     restoreStockForItems(result.order.items, getProductById);
-    setOrders(getOrders());
+    setOrders(getOrders(ownerId));
     setConfirmCancelId(null);
     setActionMessage(`Đã hủy đơn ${orderId} và hoàn lại tồn kho (mô phỏng).`);
     pushNotification({
@@ -53,12 +60,12 @@ export default function Orders() {
   };
 
   const handleAdvanceStatus = (orderId) => {
-    const result = advanceOrderStatus(orderId);
+    const result = advanceOrderStatus(orderId, ownerId);
     if (!result.ok) {
       setActionMessage(result.error);
       return;
     }
-    setOrders(getOrders());
+    setOrders(getOrders(ownerId));
     setActionMessage(`Trạng thái đơn ${orderId} đã được cập nhật (mô phỏng).`);
     pushNotification({
       title: 'Cập nhật đơn hàng',

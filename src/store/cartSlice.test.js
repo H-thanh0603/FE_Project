@@ -101,3 +101,16 @@ test('mỗi lần xóa hoàn tác độc lập, xóa toàn bộ giỏ hủy các
   assert.deepEqual(state.items, []);
   assert.deepEqual(state.pendingRemovals, []);
 });
+
+test('hydrateCart nạp lại giỏ theo tài khoản và đóng drawer', () => {
+  let state = reducer(undefined, add(40, null, 2));
+  state = reducer(state, actions.openDrawer());
+  state = reducer(state, actions.hydrateCart({
+    items: [{ id: 'shoe', name: 'Giày', price: 250000, size: 42, quantity: 1 }],
+    coupon: { code: 'KINETIC200', minSubtotal: 1000000 },
+  }));
+  assert.equal(state.isDrawerOpen, false);
+  assert.equal(state.items.length, 1);
+  assert.equal(state.items[0].size, 42);
+  assert.equal(state.coupon, null);
+});

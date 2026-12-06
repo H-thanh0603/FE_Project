@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useNotifications } from '../context/NotificationContext';
 import useCatalog from '../hooks/useCatalog';
@@ -45,7 +46,9 @@ function getSubtotal(order) {
 
 export default function OrderDetail() {
   const { id } = useParams();
-  const [order, setOrder] = useState(() => getOrderById(id));
+  const { user } = useAuth();
+  const ownerId = user ? user.id ?? user.email.toLowerCase() : null;
+  const [order, setOrder] = useState(() => getOrderById(id, ownerId));
   useDocumentTitle(order ? `Đơn hàng ${order.id}` : 'Chi tiết đơn hàng');
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [actionMessage, setActionMessage] = useState('');
@@ -54,13 +57,13 @@ export default function OrderDetail() {
   const { getProductById } = useCatalog();
 
   useEffect(() => {
-    setOrder(getOrderById(id));
+    setOrder(getOrderById(id, ownerId));
     setConfirmCancel(false);
     setActionMessage('');
-  }, [id]);
+  }, [id, ownerId]);
 
   const handleCancel = () => {
-    const result = cancelOrder(id);
+    const result = cancelOrder(id, ownerId);
     if (!result.ok) {
       setActionMessage(result.error);
       return;
@@ -77,7 +80,7 @@ export default function OrderDetail() {
   };
 
   const handleAdvanceStatus = () => {
-    const result = advanceOrderStatus(id);
+    const result = advanceOrderStatus(id, ownerId);
     if (!result.ok) {
       setActionMessage(result.error);
       return;

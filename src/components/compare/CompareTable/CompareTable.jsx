@@ -3,6 +3,7 @@ import { useCart } from '../../../context/CartContext';
 import { useCompare } from '../../../context/CompareContext';
 import { useToast } from '../../../context/ToastContext';
 import useCatalog from '../../../hooks/useCatalog';
+import { getProductStockMap } from '../../../services/stockService';
 import formatPrice from '../../../utils/formatPrice';
 import homepage from '../../../data/homepage.json';
 import './CompareTable.css';
@@ -28,8 +29,13 @@ export default function CompareTable({ products }) {
   const { showToast } = useToast();
 
   const handleAddToCart = (product) => {
-    const size = product.sizes[0];
-    addItem(product, size);
+    const stockMap = getProductStockMap(product);
+    const size = product.sizes.find((s) => (stockMap[s] ?? 0) > 0) ?? product.sizes[0];
+    const result = addItem(product, size);
+    if (!result.ok) {
+      if (!result.requiresAuth) showToast(result.error, 'info');
+      return;
+    }
     showToast(`Đã thêm ${product.name} (size ${size}) vào giỏ.`);
   };
 

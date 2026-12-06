@@ -1,10 +1,12 @@
 import { useCallback } from 'react';
 import { useDispatch, useSelector, useStore } from 'react-redux';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { cartActions } from '../store/cartSlice';
 import { calculateItemCount, calculateTotal } from '../services/cartService';
 import { calculateDiscount, validateCoupon } from '../services/couponService';
 import { getSizeStock } from '../services/stockService';
 import useCatalog from '../hooks/useCatalog';
+import { useAuth } from './AuthContext';
 import { useToast } from './ToastContext';
 
 const normalizeColorway = (colorway) =>
@@ -14,6 +16,9 @@ const normalizeColorway = (colorway) =>
 export function useCart() {
   const dispatch = useDispatch();
   const store = useStore();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { user } = useAuth();
   const { getProductById } = useCatalog();
   const { showToast, dismissToast } = useToast();
   const { items, coupon, isDrawerOpen } = useSelector((state) => state.cart);
@@ -57,6 +62,12 @@ export function useCart() {
   };
 
   const addItem = (product, size, quantity = 1, colorway = null) => {
+    if (!user) {
+      const next = `${location.pathname}${location.search}`;
+      showToast('Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng.', 'info');
+      navigate(`/login?next=${encodeURIComponent(next)}`);
+      return { ok: false, added: 0, available: 0, requiresAuth: true };
+    }
     if (!product || size == null || !Number.isInteger(quantity) || quantity <= 0) {
       return { ok: false, added: 0, available: 0, error: 'Thông tin sản phẩm chưa hợp lệ.' };
     }

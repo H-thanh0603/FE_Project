@@ -42,7 +42,8 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
   const handleAddToCart = () => {
     const result = addItem(product, selectedSize);
     if (!result.ok) {
-      showToast(result.error, 'info');
+      if (result.requiresAuth) onClose();
+      else showToast(result.error, 'info');
       return;
     }
     setJustAdded(true);

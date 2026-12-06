@@ -146,7 +146,7 @@ export default function ProductDetail() {
     const safeQty = Math.min(quantity, maxOrderQty);
     const result = addItem(product, size, safeQty, activeColorway);
     if (!result.ok) {
-      showToast(result.error, 'info');
+      if (!result.requiresAuth) showToast(result.error, 'info');
       return;
     }
     setJustAdded(true);

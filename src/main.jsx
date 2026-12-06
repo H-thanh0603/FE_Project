@@ -35,8 +35,8 @@ async function startApp() {
           <CatalogGate>
             <BrowserRouter>
               <ToastProvider>
-                <NotificationProvider>
-                  <AuthProvider>
+                <AuthProvider>
+                  <NotificationProvider>
                     <AddressProvider>
                       <RecentlyViewedProvider>
                         <WishlistProvider>
@@ -46,8 +46,8 @@ async function startApp() {
                         </WishlistProvider>
                       </RecentlyViewedProvider>
                     </AddressProvider>
-                  </AuthProvider>
-                </NotificationProvider>
+                  </NotificationProvider>
+                </AuthProvider>
               </ToastProvider>
             </BrowserRouter>
           </CatalogGate>

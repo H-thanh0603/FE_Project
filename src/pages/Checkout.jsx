@@ -126,6 +126,7 @@ export default function Checkout() {
       return;
     }
 
+    const ownerId = user ? user.id ?? user.email.toLowerCase() : null;
     const newOrder = saveOrder({
       customer: { ...form },
       items: [...items],
@@ -141,7 +142,7 @@ export default function Checkout() {
       },
       total: orderTotal,
       status: 'pending',
-    });
+    }, ownerId);
     deductStockForItems(items, getProductById);
     clearCart();
     setError('');

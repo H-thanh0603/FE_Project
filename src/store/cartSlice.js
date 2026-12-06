@@ -84,6 +84,13 @@ const cartSlice = createSlice({
       state.coupon = null;
       state.pendingRemovals = [];
     },
+    hydrateCart(state, { payload }) {
+      state.items = Array.isArray(payload?.items) ? payload.items : [];
+      state.coupon = payload?.coupon ?? null;
+      state.pendingRemovals = [];
+      state.isDrawerOpen = false;
+      clearInvalidCoupon(state);
+    },
     setCoupon(state, { payload }) {
       state.coupon = payload;
       clearInvalidCoupon(state);

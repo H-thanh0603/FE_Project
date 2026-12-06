@@ -1,9 +1,10 @@
 import { createContext, useContext, useMemo } from 'react';
+import { useAuth } from './AuthContext';
 import useLocalStorage from '../hooks/useLocalStorage';
 import { STORAGE_KEYS } from '../utils/constants';
 
 /**
- * ⚠️ Thông báo trong ứng dụng chỉ MÔ PHỎNG, lưu trong LocalStorage.
+ * ⚠️ Thông báo trong ứng dụng chỉ MÔ PHỎNG, lưu trong LocalStorage theo từng tài khoản.
  * Được tạo khi đặt đơn hoặc đổi trạng thái đơn; khi có backend cần thay bằng API.
  */
 const NotificationContext = createContext(null);
@@ -11,11 +12,28 @@ const NotificationContext = createContext(null);
 const MAX_NOTIFICATIONS = 20;
 
 export function NotificationProvider({ children }) {
-  const [notifications, setNotifications] = useLocalStorage(STORAGE_KEYS.NOTIFICATIONS, []);
+  const { user } = useAuth();
+  const [rawStore, setRawStore] = useLocalStorage(STORAGE_KEYS.NOTIFICATIONS, {});
+  const notificationMap =
+    rawStore && !Array.isArray(rawStore) && typeof rawStore === 'object' ? rawStore : {};
+  const ownerId = user ? user.id ?? user.email.toLowerCase() : null;
+  const notifications = ownerId ? notificationMap[ownerId] ?? [] : [];
+
+  const updateOwnerList = (updater) => {
+    if (!ownerId) return;
+    setRawStore((prev) => {
+      const base = prev && !Array.isArray(prev) && typeof prev === 'object' ? prev : {};
+      const current = base[ownerId] ?? [];
+      return {
+        ...base,
+        [ownerId]: updater(current),
+      };
+    });
+  };
 
   /** Thêm thông báo mới lên đầu danh sách, giữ tối đa MAX_NOTIFICATIONS mục */
   const pushNotification = ({ title, message, link = null }) =>
-    setNotifications((prev) =>
+    updateOwnerList((prev) =>
       [
         {
           id: `noti-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -30,9 +48,9 @@ export function NotificationProvider({ children }) {
     );
 
   const markAllRead = () =>
-    setNotifications((prev) => prev.map((item) => ({ ...item, read: true })));
+    updateOwnerList((prev) => prev.map((item) => ({ ...item, read: true })));
 
-  const clearNotifications = () => setNotifications([]);
+  const clearNotifications = () => updateOwnerList(() => []);
 
   const value = useMemo(
     () => ({
@@ -43,7 +61,7 @@ export function NotificationProvider({ children }) {
       clearNotifications,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [notifications],
+    [notifications, ownerId],
   );
 
   return (

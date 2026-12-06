@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import { switchCartOwner } from '../store';
 import {
   login as authLogin,
   register as authRegister,
@@ -42,6 +43,12 @@ export function AuthProvider({ children }) {
     };
     init();
   }, []);
+
+  // Đồng bộ giỏ hàng theo tài khoản đang đăng nhập
+  useEffect(() => {
+    const ownerId = user ? user.id ?? user.email.toLowerCase() : null;
+    switchCartOwner(ownerId);
+  }, [user]);
 
   // Cross-tab logout sync
   useEffect(() => {
