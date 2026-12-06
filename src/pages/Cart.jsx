@@ -7,7 +7,7 @@ import useDocumentTitle from '../hooks/useDocumentTitle';
 
 export default function Cart() {
   useDocumentTitle('Giỏ hàng');
-  const { items, updateQuantity, removeItem, total, clearCart, discount } = useCart();
+  const { items, updateQuantity, removeItem, total, clearCart, discount, getMaxQuantityForItem } = useCart();
 
   if (items.length === 0) {
     return (
@@ -44,6 +44,7 @@ export default function Cart() {
             <CartItem
               key={`${item.id}-${item.size}-${item.colorway ?? ''}`}
               item={item}
+              maxQuantity={getMaxQuantityForItem(item.id, item.size, item.colorway)}
               onUpdateQuantity={updateQuantity}
               onRemove={removeItem}
             />

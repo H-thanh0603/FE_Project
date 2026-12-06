@@ -224,9 +224,14 @@
   cursor: pointer;
 }
 
-.mini-cart-qty button:hover {
+.mini-cart-qty button:hover:not(:disabled) {
   background: var(--color-dark);
   color: #fff;
+}
+
+.mini-cart-qty button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .mini-cart-qty span {

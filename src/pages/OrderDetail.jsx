@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useNotifications } from '../context/NotificationContext';
+import useCatalog from '../hooks/useCatalog';
+import { restoreStockForItems } from '../services/stockService';
 import {
   advanceOrderStatus,
   canCancelOrder,
@@ -49,6 +51,7 @@ export default function OrderDetail() {
   const [actionMessage, setActionMessage] = useState('');
   const { addItem } = useCart();
   const { pushNotification } = useNotifications();
+  const { getProductById } = useCatalog();
 
   useEffect(() => {
     setOrder(getOrderById(id));
@@ -62,9 +65,10 @@ export default function OrderDetail() {
       setActionMessage(result.error);
       return;
     }
+    restoreStockForItems(result.order.items, getProductById);
     setOrder(result.order);
     setConfirmCancel(false);
-    setActionMessage('Đơn hàng đã được hủy (mô phỏng).');
+    setActionMessage('Đơn hàng đã được hủy và hoàn lại tồn kho (mô phỏng).');
     pushNotification({
       title: 'Đơn hàng đã hủy',
       message: `Đơn ${id} đã được hủy (mô phỏng).`,
@@ -88,8 +92,20 @@ export default function OrderDetail() {
   };
 
   const handleReorder = () => {
-    order.items.forEach((item) => addItem(item, item.size, item.quantity, item.colorway));
-    setActionMessage('Đã thêm sản phẩm từ đơn hàng vào giỏ.');
+    let addedLines = 0;
+    let skippedLines = 0;
+    order.items.forEach((item) => {
+      const res = addItem(item, item.size, item.quantity, item.colorway);
+      if (res?.ok) addedLines += 1;
+      else skippedLines += 1;
+    });
+    if (addedLines === 0) {
+      setActionMessage('Các sản phẩm trong đơn hàng hiện đã hết hàng hoặc đạt giới hạn tồn kho.');
+    } else if (skippedLines > 0) {
+      setActionMessage(`Đã thêm ${addedLines} dòng sản phẩm vào giỏ (${skippedLines} dòng hết hàng).`);
+    } else {
+      setActionMessage('Đã thêm sản phẩm từ đơn hàng vào giỏ.');
+    }
   };
 
   if (!order) {

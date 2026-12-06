@@ -276,6 +276,11 @@
   transition: background 0.2s ease;
 }
 
-.add-btn:hover {
+.add-btn:hover:not(:disabled) {
   background: var(--color-primary);
+}
+
+.add-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }

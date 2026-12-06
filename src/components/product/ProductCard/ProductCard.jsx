@@ -5,6 +5,7 @@ import { useWishlist } from '../../../context/WishlistContext';
 import { useCompare, MAX_COMPARE } from '../../../context/CompareContext';
 import { useToast } from '../../../context/ToastContext';
 import useCatalog from '../../../hooks/useCatalog';
+import { getProductStockMap } from '../../../services/stockService';
 import formatPrice from '../../../utils/formatPrice';
 import { getProductBadge } from '../../../utils/productLabels';
 import './ProductCard.css';
@@ -15,11 +16,21 @@ export default function ProductCard({ product, onQuickView }) {
   const { isWishlisted, toggleWishlist } = useWishlist();
   const { isComparing, toggleCompare, isFull } = useCompare();
   const { showToast } = useToast();
-  const [size, setSize] = useState(product.sizes[0] ?? null);
+  const stockMap = getProductStockMap(product);
+  const firstInStockSize =
+    product.sizes.find((s) => (stockMap[s] ?? 0) > 0) ?? product.sizes[0] ?? null;
+  const [size, setSize] = useState(firstInStockSize);
   const [justAdded, setJustAdded] = useState(false);
 
+  const selectedStock = size != null ? (stockMap[size] ?? 0) : 0;
+  const isOutOfStock = selectedStock <= 0;
+
   const handleAdd = () => {
-    addItem(product, size);
+    const result = addItem(product, size);
+    if (!result.ok) {
+      showToast(result.error, 'info');
+      return;
+    }
     setJustAdded(true);
     showToast(`Đã thêm ${product.name} (size ${size}) vào giỏ.`);
     setTimeout(() => setJustAdded(false), 1500);
@@ -110,16 +121,20 @@ export default function ProductCard({ product, onQuickView }) {
       <div>
         <div className="shop-card-sizes-label">Chọn kích cỡ:</div>
         <div className="shop-card-sizes">
-          {product.sizes.map((s) => (
-            <button
-              key={s}
-              type="button"
-              className={`size-chip${size === s ? ' selected' : ''}`}
-              onClick={() => setSize(s)}
-            >
-              {s}
-            </button>
-          ))}
+          {product.sizes.map((s) => {
+            const sOut = (stockMap[s] ?? 0) <= 0;
+            return (
+              <button
+                key={s}
+                type="button"
+                className={`size-chip${size === s ? ' selected' : ''}${sOut ? ' is-out-of-stock' : ''}`}
+                title={sOut ? `Size ${s} - Hết hàng` : `Size ${s} - Còn ${stockMap[s]} đôi`}
+                onClick={() => setSize(s)}
+              >
+                {s}
+              </button>
+            );
+          })}
         </div>
 
         <div className="shop-card-footer">
@@ -132,11 +147,24 @@ export default function ProductCard({ product, onQuickView }) {
           <button
             type="button"
             className="add-btn"
-            aria-label={justAdded ? 'Đã thêm vào giỏ hàng' : 'Thêm vào giỏ hàng'}
-            title={justAdded ? 'Đã thêm vào giỏ hàng' : 'Thêm vào giỏ hàng'}
+            disabled={isOutOfStock}
+            aria-label={
+              isOutOfStock
+                ? `Size ${size} đã hết hàng`
+                : justAdded
+                  ? 'Đã thêm vào giỏ hàng'
+                  : 'Thêm vào giỏ hàng'
+            }
+            title={
+              isOutOfStock
+                ? `Size ${size} đã hết hàng`
+                : justAdded
+                  ? 'Đã thêm vào giỏ hàng'
+                  : 'Thêm vào giỏ hàng'
+            }
             onClick={handleAdd}
           >
-            <span className="icon">{justAdded ? 'check' : 'shopping_bag'}</span>
+            <span className="icon">{isOutOfStock ? 'block' : justAdded ? 'check' : 'shopping_bag'}</span>
           </button>
         </div>
       </div>

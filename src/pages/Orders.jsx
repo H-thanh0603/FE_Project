@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useNotifications } from '../context/NotificationContext';
+import useCatalog from '../hooks/useCatalog';
+import { restoreStockForItems } from '../services/stockService';
 import {
   advanceOrderStatus,
   canCancelOrder,
@@ -31,6 +33,7 @@ export default function Orders() {
   const [actionMessage, setActionMessage] = useState('');
   const { addItem } = useCart();
   const { pushNotification } = useNotifications();
+  const { getProductById } = useCatalog();
 
   const handleCancel = (orderId) => {
     const result = cancelOrder(orderId);
@@ -38,9 +41,10 @@ export default function Orders() {
       setActionMessage(result.error);
       return;
     }
+    restoreStockForItems(result.order.items, getProductById);
     setOrders(getOrders());
     setConfirmCancelId(null);
-    setActionMessage(`Đã hủy đơn ${orderId} (mô phỏng).`);
+    setActionMessage(`Đã hủy đơn ${orderId} và hoàn lại tồn kho (mô phỏng).`);
     pushNotification({
       title: 'Đơn hàng đã hủy',
       message: `Đơn ${orderId} đã được hủy (mô phỏng).`,
@@ -64,8 +68,20 @@ export default function Orders() {
   };
 
   const handleReorder = (order) => {
-    order.items.forEach((item) => addItem(item, item.size, item.quantity, item.colorway));
-    setActionMessage(`Đã thêm ${order.items.length} dòng sản phẩm từ đơn ${order.id} vào giỏ.`);
+    let addedLines = 0;
+    let skippedLines = 0;
+    order.items.forEach((item) => {
+      const res = addItem(item, item.size, item.quantity, item.colorway);
+      if (res?.ok) addedLines += 1;
+      else skippedLines += 1;
+    });
+    if (addedLines === 0) {
+      setActionMessage(`Các sản phẩm trong đơn ${order.id} hiện đã hết hàng hoặc đạt giới hạn tồn kho.`);
+    } else if (skippedLines > 0) {
+      setActionMessage(`Đã thêm ${addedLines} dòng sản phẩm từ đơn ${order.id} (${skippedLines} dòng hết hàng).`);
+    } else {
+      setActionMessage(`Đã thêm ${addedLines} dòng sản phẩm từ đơn ${order.id} vào giỏ.`);
+    }
   };
 
   return (

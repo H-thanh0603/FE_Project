@@ -140,15 +140,20 @@ export default function ProductDetail() {
 
   const handleAddToCart = () => {
     if (isOutOfStock) {
-      showToast(`Size ${size} hiện đã hết hàng.`);
+      showToast(`Size ${size} hiện đã hết hàng.`, 'info');
       return;
     }
     const safeQty = Math.min(quantity, maxOrderQty);
-    addItem(product, size, safeQty, activeColorway);
+    const result = addItem(product, size, safeQty, activeColorway);
+    if (!result.ok) {
+      showToast(result.error, 'info');
+      return;
+    }
     setJustAdded(true);
-    const qtyText = safeQty > 1 ? `${safeQty}x ` : '';
+    const qtyText = result.added > 1 ? `${result.added}x ` : '';
     const colorText = activeColorway ? ` - ${activeColorway.name}` : '';
-    showToast(`Đã thêm ${qtyText}${product.name}${colorText} (size ${size}) vào giỏ.`);
+    const capNote = result.capped ? ` (tối đa ${result.available} đôi trong kho)` : '';
+    showToast(`Đã thêm ${qtyText}${product.name}${colorText} (size ${size}) vào giỏ${capNote}.`);
     if (justAddedTimerRef.current) clearTimeout(justAddedTimerRef.current);
     justAddedTimerRef.current = setTimeout(() => {
       setJustAdded(false);

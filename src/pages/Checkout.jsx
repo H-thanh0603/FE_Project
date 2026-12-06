@@ -6,7 +6,7 @@ import { useAddresses } from '../context/AddressContext';
 import { useNotifications } from '../context/NotificationContext';
 import { saveOrder } from '../services/orderService';
 import useCatalog from '../hooks/useCatalog';
-import { deductStockForItems } from '../services/stockService';
+import { deductStockForItems, validateStockForItems } from '../services/stockService';
 import CouponInput from '../components/cart/CouponInput/CouponInput';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import formatPrice from '../utils/formatPrice';
@@ -114,6 +114,15 @@ export default function Checkout() {
     if (!paymentMethod) {
       setError('Vui lòng chọn phương thức thanh toán.');
       setStep('payment');
+      return;
+    }
+
+    const stockCheck = validateStockForItems(items, getProductById);
+    if (!stockCheck.ok) {
+      const detail = stockCheck.shortages
+        .map((s) => `${s.name} (size ${s.size}: còn ${s.available}, đang chọn ${s.requested})`)
+        .join('; ');
+      setError(`Số lượng vượt tồn kho hiện có: ${detail}. Vui lòng điều chỉnh giỏ hàng.`);
       return;
     }
 

@@ -1693,9 +1693,14 @@ h1, h2, h3, h4 {
   cursor: pointer;
 }
 
-.quantity-controls button:hover {
+.quantity-controls button:hover:not(:disabled) {
   background: var(--color-dark);
   color: #fff;
+}
+
+.quantity-controls button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 .cart-footer {

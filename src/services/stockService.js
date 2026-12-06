@@ -1,8 +1,13 @@
-import { STORAGE_KEYS } from '../utils/constants';
+import { STORAGE_KEYS } from '../utils/constants.js';
+
+function getStorage() {
+  return typeof globalThis !== 'undefined' ? globalThis.localStorage : null;
+}
 
 function readJson(key, fallback) {
   try {
-    const raw = window.localStorage.getItem(key);
+    const storage = getStorage();
+    const raw = storage ? storage.getItem(key) : null;
     return raw ? JSON.parse(raw) : fallback;
   } catch {
     return fallback;
@@ -11,7 +16,8 @@ function readJson(key, fallback) {
 
 function writeJson(key, value) {
   try {
-    window.localStorage.setItem(key, JSON.stringify(value));
+    const storage = getStorage();
+    if (storage) storage.setItem(key, JSON.stringify(value));
   } catch {
     // Bỏ qua nếu localStorage đầy hoặc bị chặn
   }
@@ -84,6 +90,60 @@ export function deductStockForItems(items, productLookup) {
     overrides[key] = Math.max(0, current - (item.quantity || 1));
   });
   writeJson(STORAGE_KEYS.STOCK_OVERRIDES, overrides);
+}
+
+/**
+ * Hoàn lại tồn kho mô phỏng khi hủy đơn hàng.
+ */
+export function restoreStockForItems(items, productLookup) {
+  if (!Array.isArray(items) || items.length === 0) return;
+  const overrides = readJson(STORAGE_KEYS.STOCK_OVERRIDES, {});
+  items.forEach((item) => {
+    if (!item?.id || item.size == null) return;
+    const key = `${item.id}:${item.size}`;
+    const product = productLookup ? productLookup(item.id) : null;
+    const current =
+      typeof overrides[key] === 'number'
+        ? overrides[key]
+        : product
+          ? getBaseSizeStock(product, item.size)
+          : 0;
+    overrides[key] = current + (item.quantity || 1);
+  });
+  writeJson(STORAGE_KEYS.STOCK_OVERRIDES, overrides);
+}
+
+/**
+ * Kiểm tra toàn bộ danh sách món trong giỏ có vượt tồn kho theo (id, size) hay không.
+ */
+export function validateStockForItems(items, productLookup) {
+  if (!Array.isArray(items) || items.length === 0) {
+    return { ok: true, shortages: [] };
+  }
+  const grouped = new Map();
+  items.forEach((item) => {
+    if (!item?.id || item.size == null) return;
+    const key = `${item.id}:${item.size}`;
+    const prev = grouped.get(key);
+    grouped.set(key, {
+      id: item.id,
+      name: item.name ?? item.id,
+      size: item.size,
+      requested: (prev?.requested ?? 0) + (item.quantity || 0),
+    });
+  });
+
+  const shortages = [];
+  grouped.forEach((entry) => {
+    const product = productLookup ? productLookup(entry.id) : null;
+    if (!product) return;
+    const available = getSizeStock(product, entry.size);
+    if (entry.requested > available) {
+      shortages.push({ ...entry, available });
+    }
+  });
+
+  return { ok: shortages.length === 0, shortages };
 }
 
 export function getRestockSubscriptions() {

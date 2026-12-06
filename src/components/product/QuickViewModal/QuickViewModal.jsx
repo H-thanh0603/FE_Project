@@ -4,6 +4,7 @@ import Modal from '../../common/Modal/Modal';
 import { useCart } from '../../../context/CartContext';
 import { useToast } from '../../../context/ToastContext';
 import useCatalog from '../../../hooks/useCatalog';
+import { getProductStockMap } from '../../../services/stockService';
 import formatPrice from '../../../utils/formatPrice';
 import './QuickViewModal.css';
 
@@ -23,16 +24,27 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
 
   useEffect(() => {
     if (product?.sizes?.length) {
-      setSelectedSize(product.sizes[0]);
+      const freshStock = getProductStockMap(product);
+      const firstAvailable =
+        product.sizes.find((s) => (freshStock[s] ?? 0) > 0) ?? product.sizes[0];
+      setSelectedSize(firstAvailable);
+      setJustAdded(false);
     }
   }, [product]);
 
   if (!product) return null;
 
+  const stockMap = getProductStockMap(product);
+  const currentStock = selectedSize != null ? (stockMap[selectedSize] ?? 0) : 0;
+  const isOutOfStock = currentStock <= 0;
   const onSale = Boolean(product.oldPrice);
 
   const handleAddToCart = () => {
-    addItem(product, selectedSize);
+    const result = addItem(product, selectedSize);
+    if (!result.ok) {
+      showToast(result.error, 'info');
+      return;
+    }
     setJustAdded(true);
     showToast(`Đã thêm ${product.name} (size ${selectedSize}) vào giỏ.`);
     setTimeout(() => {
@@ -70,16 +82,33 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
           <div className="detail-block" style={{ marginBottom: 0 }}>
             <div className="shop-card-sizes-label">Chọn kích cỡ:</div>
             <div className="quickview-sizes">
-              {product.sizes?.map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  className={`size-chip${selectedSize === s ? ' selected' : ''}`}
-                  onClick={() => setSelectedSize(s)}
-                >
-                  {s}
-                </button>
-              ))}
+              {product.sizes?.map((s) => {
+                const sStock = stockMap[s] ?? 0;
+                const sOut = sStock <= 0;
+                return (
+                  <button
+                    key={s}
+                    type="button"
+                    className={`size-chip${selectedSize === s ? ' selected' : ''}${sOut ? ' is-out-of-stock' : ''}`}
+                    title={sOut ? `Size ${s} - Hết hàng` : `Size ${s} - Còn ${sStock} đôi`}
+                    onClick={() => setSelectedSize(s)}
+                  >
+                    {s}
+                  </button>
+                );
+              })}
+            </div>
+            <div
+              className={`detail-stock-status${
+                isOutOfStock ? ' is-out' : currentStock <= 2 ? ' is-low' : ' is-available'
+              }`}
+            >
+              <span className="icon" style={{ fontSize: 16 }}>
+                {isOutOfStock ? 'block' : currentStock <= 2 ? 'local_fire_department' : 'check_circle'}
+              </span>
+              {isOutOfStock
+                ? `Size ${selectedSize} đã hết hàng`
+                : `Còn ${currentStock} đôi cho size ${selectedSize}`}
             </div>
           </div>
 
@@ -87,11 +116,18 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
             <button
               type="button"
               className="btn btn--dark"
-              title={justAdded ? 'Đã thêm vào giỏ hàng' : 'Thêm sản phẩm vào giỏ hàng'}
+              disabled={isOutOfStock}
+              title={
+                isOutOfStock
+                  ? `Size ${selectedSize} đã hết hàng`
+                  : justAdded
+                    ? 'Đã thêm vào giỏ hàng'
+                    : 'Thêm sản phẩm vào giỏ hàng'
+              }
               onClick={handleAddToCart}
             >
-              <span className="icon">{justAdded ? 'check' : 'shopping_bag'}</span>
-              {justAdded ? 'Đã thêm thành công' : 'Thêm vào giỏ'}
+              <span className="icon">{isOutOfStock ? 'block' : justAdded ? 'check' : 'shopping_bag'}</span>
+              {isOutOfStock ? 'Hết hàng' : justAdded ? 'Đã thêm thành công' : 'Thêm vào giỏ'}
             </button>
             <Link
               to={`/products/${product.id}`}

@@ -1,10 +1,11 @@
 import { Link } from 'react-router-dom';
 import formatPrice from '../../../utils/formatPrice';
 
-export default function CartItem({ item, onUpdateQuantity, onRemove }) {
+export default function CartItem({ item, maxQuantity = Infinity, onUpdateQuantity, onRemove }) {
   const productUrl = item.colorway
     ? `/products/${item.id}?color=${encodeURIComponent(item.colorway)}`
     : `/products/${item.id}`;
+  const atStockLimit = Number.isFinite(maxQuantity) && item.quantity >= maxQuantity;
 
   return (
     <li className="cart-row">
@@ -46,6 +47,8 @@ export default function CartItem({ item, onUpdateQuantity, onRemove }) {
         <button
           type="button"
           aria-label="Tăng số lượng"
+          disabled={atStockLimit}
+          title={atStockLimit ? `Tối đa ${maxQuantity} đôi hiện có trong kho` : undefined}
           onClick={() => onUpdateQuantity(item.id, item.size, item.quantity + 1, item.colorway)}
         >
           +

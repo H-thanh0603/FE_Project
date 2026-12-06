@@ -15,6 +15,7 @@ export default function MiniCartDrawer() {
     discount,
     updateQuantity,
     removeItem,
+    getMaxQuantityForItem,
     isDrawerOpen,
     closeDrawer,
   } = useCart();
@@ -102,6 +103,8 @@ export default function MiniCartDrawer() {
                 const productUrl = item.colorway
                   ? `/products/${item.id}?color=${encodeURIComponent(item.colorway)}`
                   : `/products/${item.id}`;
+                const maxQuantity = getMaxQuantityForItem(item.id, item.size, item.colorway);
+                const atStockLimit = Number.isFinite(maxQuantity) && item.quantity >= maxQuantity;
                 return (
                   <li
                     key={`${item.id}-${item.size}-${item.colorway ?? ''}`}
@@ -168,6 +171,8 @@ export default function MiniCartDrawer() {
                           <button
                             type="button"
                             aria-label="Tăng số lượng"
+                            disabled={atStockLimit}
+                            title={atStockLimit ? `Tối đa ${maxQuantity} đôi hiện có trong kho` : undefined}
                             onClick={() =>
                               updateQuantity(
                                 item.id,
