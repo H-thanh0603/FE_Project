@@ -4,9 +4,14 @@ const fetchApi = fetchBaseQuery({ baseUrl: `${import.meta.env?.BASE_URL ?? '/'}a
 
 export const catalogApi = createApi({
   reducerPath: 'catalogApi',
-  baseQuery: async (url, api, extraOptions) => {
-    const result = await fetchApi(url, api, extraOptions);
+  tagTypes: ['Order', 'Review', 'Coupon'],
+  baseQuery: async (args, api, extraOptions) => {
+    const result = await fetchApi(args, api, extraOptions);
     if (result.error) return result;
+    const url = typeof args === 'string' ? args : args?.url;
+    if (url !== 'products' && url !== 'brands') {
+      return result;
+    }
     const valid = Array.isArray(result.data) && result.data.every((item) =>
       item && typeof item.id === 'string' && typeof item.name === 'string' &&
       (url !== 'products' || (

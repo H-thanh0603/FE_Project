@@ -4,7 +4,7 @@ import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useAddresses } from '../context/AddressContext';
 import { useNotifications } from '../context/NotificationContext';
-import { saveOrder } from '../services/orderService';
+import { useCreateOrderMutation } from '../services/ordersApi';
 import {
   SHIPPING_METHODS,
   calculateShippingCost,
@@ -65,6 +65,7 @@ export default function Checkout() {
   const [paymentId, setPaymentId] = useState('cod');
   const [error, setError] = useState('');
   const [placedOrder, setPlacedOrder] = useState(null);
+  const [createOrder, { isLoading: isPlacing }] = useCreateOrderMutation();
 
   const shippingMethod = getShippingMethod(shippingId);
   const shippingCost = calculateShippingCost(total, shippingId);
@@ -112,7 +113,8 @@ export default function Checkout() {
     setStep('review');
   };
 
-  const placeOrder = () => {
+  const placeOrder = async () => {
+    if (isPlacing) return;
     const validationError = getCustomerError(form);
     if (validationError) {
       setError(validationError);
@@ -135,36 +137,41 @@ export default function Checkout() {
     }
 
     const ownerId = user ? user.id ?? user.email.toLowerCase() : null;
-    const newOrder = saveOrder({
-      customer: { ...form },
-      items: [...items],
-      subtotal: total,
-      discount: {
-        code: coupon?.code ?? null,
-        amount: discount,
-      },
-      shipping: {
-        id: shippingMethod.id,
-        name: shippingMethod.name,
-        cost: shippingCost,
-      },
-      payment: {
-        id: paymentMethod.id,
-        name: paymentMethod.name,
-        simulated: true,
-      },
-      total: orderTotal,
-      status: 'pending',
-    }, ownerId);
-    deductStockForItems(items, getProductById);
-    clearCart();
-    setError('');
-    setPlacedOrder(newOrder);
-    pushNotification({
-      title: 'Đặt hàng thành công',
-      message: `Đơn ${newOrder.id} đã được tạo và đang chờ xác nhận.`,
-      link: `/orders/${encodeURIComponent(newOrder.id)}`,
-    });
+    try {
+      const newOrder = await createOrder({
+        ...(ownerId ? { userId: ownerId } : {}),
+        customer: { ...form },
+        items: [...items],
+        subtotal: total,
+        discount: {
+          code: coupon?.code ?? null,
+          amount: discount,
+        },
+        shipping: {
+          id: shippingMethod.id,
+          name: shippingMethod.name,
+          cost: shippingCost,
+        },
+        payment: {
+          id: paymentMethod.id,
+          name: paymentMethod.name,
+          simulated: true,
+        },
+        total: orderTotal,
+        status: 'pending',
+      }).unwrap();
+      deductStockForItems(items, getProductById);
+      clearCart();
+      setError('');
+      setPlacedOrder(newOrder);
+      pushNotification({
+        title: 'Đặt hàng thành công',
+        message: `Đơn ${newOrder.id} đã được tạo và đang chờ xác nhận.`,
+        link: `/orders/${encodeURIComponent(newOrder.id)}`,
+      });
+    } catch (err) {
+      setError(err?.data?.error || 'Không thể tạo đơn hàng lúc này. Vui lòng thử lại.');
+    }
   };
 
   if (placedOrder) {
@@ -498,8 +505,13 @@ export default function Checkout() {
             >
               Quay lại
             </button>
-            <button type="button" className="btn btn--red" onClick={placeOrder}>
-              Đặt hàng mô phỏng
+            <button
+              type="button"
+              className="btn btn--red"
+              disabled={isPlacing}
+              onClick={placeOrder}
+            >
+              {isPlacing ? 'Đang gửi đơn hàng...' : 'Đặt hàng mô phỏng'}
             </button>
           </div>
         )}

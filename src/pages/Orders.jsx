@@ -1,17 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useNotifications } from '../context/NotificationContext';
 import useCatalog from '../hooks/useCatalog';
+import Loading from '../components/common/Loading/Loading';
 import { restoreStockForItems } from '../services/stockService';
 import {
-  advanceOrderStatus,
+  ORDER_STATUS,
   canCancelOrder,
-  cancelOrder,
   getNextOrderStatus,
-  getOrders,
 } from '../services/orderService';
+import {
+  useGetOrdersQuery,
+  useUpdateOrderStatusMutation,
+} from '../services/ordersApi';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import formatPrice from '../utils/formatPrice';
 
@@ -31,47 +34,57 @@ export default function Orders() {
   useDocumentTitle('Đơn hàng của bạn');
   const { user } = useAuth();
   const ownerId = user ? user.id ?? user.email.toLowerCase() : null;
-  const [orders, setOrders] = useState(() => getOrders(ownerId));
+  const {
+    data: orders = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useGetOrdersQuery(ownerId, { skip: !ownerId });
+  const [updateOrderStatus, { isLoading: isUpdating }] = useUpdateOrderStatusMutation();
   const [confirmCancelId, setConfirmCancelId] = useState(null);
   const [actionMessage, setActionMessage] = useState('');
   const { addItem } = useCart();
   const { pushNotification } = useNotifications();
   const { getProductById } = useCatalog();
 
-  useEffect(() => {
-    setOrders(getOrders(ownerId));
-  }, [ownerId]);
-
-  const handleCancel = (orderId) => {
-    const result = cancelOrder(orderId, ownerId);
-    if (!result.ok) {
-      setActionMessage(result.error);
-      return;
+  const handleCancel = async (order) => {
+    try {
+      const updated = await updateOrderStatus({
+        id: order.id,
+        status: ORDER_STATUS.CANCELLED,
+        userId: ownerId,
+      }).unwrap();
+      restoreStockForItems(updated.items, getProductById);
+      setConfirmCancelId(null);
+      setActionMessage(`Đã hủy đơn ${order.id} và hoàn lại tồn kho (mô phỏng).`);
+      pushNotification({
+        title: 'Đơn hàng đã hủy',
+        message: `Đơn ${order.id} đã được hủy (mô phỏng).`,
+        link: `/orders/${encodeURIComponent(order.id)}`,
+      });
+    } catch (err) {
+      setActionMessage(err?.data?.error || 'Không thể hủy đơn hàng lúc này.');
     }
-    restoreStockForItems(result.order.items, getProductById);
-    setOrders(getOrders(ownerId));
-    setConfirmCancelId(null);
-    setActionMessage(`Đã hủy đơn ${orderId} và hoàn lại tồn kho (mô phỏng).`);
-    pushNotification({
-      title: 'Đơn hàng đã hủy',
-      message: `Đơn ${orderId} đã được hủy (mô phỏng).`,
-      link: `/orders/${encodeURIComponent(orderId)}`,
-    });
   };
 
-  const handleAdvanceStatus = (orderId) => {
-    const result = advanceOrderStatus(orderId, ownerId);
-    if (!result.ok) {
-      setActionMessage(result.error);
-      return;
+  const handleAdvanceStatus = async (order) => {
+    const nextStatus = getNextOrderStatus(order);
+    if (!nextStatus) return;
+    try {
+      const updated = await updateOrderStatus({
+        id: order.id,
+        status: nextStatus,
+        userId: ownerId,
+      }).unwrap();
+      setActionMessage(`Trạng thái đơn ${order.id} đã được cập nhật (mô phỏng).`);
+      pushNotification({
+        title: 'Cập nhật đơn hàng',
+        message: `Đơn ${order.id} chuyển sang "${getStatusLabel(updated.status)}".`,
+        link: `/orders/${encodeURIComponent(order.id)}`,
+      });
+    } catch (err) {
+      setActionMessage(err?.data?.error || 'Không thể cập nhật trạng thái đơn hàng.');
     }
-    setOrders(getOrders(ownerId));
-    setActionMessage(`Trạng thái đơn ${orderId} đã được cập nhật (mô phỏng).`);
-    pushNotification({
-      title: 'Cập nhật đơn hàng',
-      message: `Đơn ${orderId} chuyển sang "${getStatusLabel(result.order.status)}".`,
-      link: `/orders/${encodeURIComponent(orderId)}`,
-    });
   };
 
   const handleReorder = (order) => {
@@ -101,7 +114,17 @@ export default function Orders() {
 
         {actionMessage && <p className="profile-success" role="status">{actionMessage}</p>}
 
-        {orders.length === 0 ? (
+        {isLoading ? (
+          <Loading message="Đang tải danh sách đơn hàng..." />
+        ) : isError ? (
+          <div className="empty-state">
+            <span className="icon">error</span>
+            <p>Không tải được danh sách đơn hàng từ API.</p>
+            <button type="button" className="btn btn--dark" onClick={refetch}>
+              Thử lại
+            </button>
+          </div>
+        ) : orders.length === 0 ? (
           <div className="empty-state">
             <span className="icon">receipt_long</span>
             <p>Bạn chưa có đơn hàng nào.</p>
@@ -152,7 +175,8 @@ export default function Orders() {
                     <button
                       type="button"
                       className="btn btn--outline"
-                      onClick={() => handleAdvanceStatus(order.id)}
+                      disabled={isUpdating}
+                      onClick={() => handleAdvanceStatus(order)}
                     >
                       Cập nhật: {getStatusLabel(getNextOrderStatus(order))}
                     </button>
@@ -164,7 +188,8 @@ export default function Orders() {
                         <button
                           type="button"
                           className="order-action-link order-action-link--danger"
-                          onClick={() => handleCancel(order.id)}
+                          disabled={isUpdating}
+                          onClick={() => handleCancel(order)}
                         >
                           Có, hủy đơn
                         </button>

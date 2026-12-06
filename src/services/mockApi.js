@@ -14,12 +14,17 @@ import originalBrands from '../data/brands.json';
 const DB_KEY = 'shoe_store_mock_db';
 const DELAY_MIN = 200;
 const DELAY_MAX = 600;
+let mockOrderSeq = 0;
 
 /* ─── Khởi tạo DB ────────────────────────────────────────────────── */
 
+function getStorage() {
+  return typeof globalThis !== 'undefined' ? globalThis.localStorage : null;
+}
+
 function getDb() {
   try {
-    const raw = localStorage.getItem(DB_KEY);
+    const raw = getStorage()?.getItem(DB_KEY);
     if (raw) return JSON.parse(raw);
   } catch { /* ignore */ }
   return null;
@@ -67,7 +72,7 @@ function initDb() {
     ],
     authTokens: {},
   };
-  localStorage.setItem(DB_KEY, JSON.stringify(db));
+  getStorage()?.setItem(DB_KEY, JSON.stringify(db));
   return db;
 }
 
@@ -76,7 +81,7 @@ function loadDb() {
 }
 
 function saveDb(db) {
-  localStorage.setItem(DB_KEY, JSON.stringify(db));
+  getStorage()?.setItem(DB_KEY, JSON.stringify(db));
 }
 
 function clone(obj) {
@@ -108,7 +113,7 @@ function parseUrl(url) {
 
 /* ─── Router ─────────────────────────────────────────────────────── */
 
-async function router(method, path, params, body, db) {
+async function router(method, path, params, body, headers, db) {
   const json = (status, data) => {
     const raw = JSON.stringify(data, null, 2);
     return { status, data, raw };
@@ -158,7 +163,7 @@ async function router(method, path, params, body, db) {
   }
 
   if (path === '/api/auth/me' && method === 'GET') {
-    const token = (body?.headers?.authorization || '').replace('Bearer ', '');
+    const token = (headers?.authorization || '').replace(/^Bearer\s+/i, '');
     const userId = db.authTokens[token];
     if (!userId) return error(401, 'Chưa đăng nhập.');
     const user = db.users.find((u) => u.id === userId);
@@ -295,34 +300,64 @@ async function router(method, path, params, body, db) {
   /* ─── ORDERS ───────────────────────────────────────────────────── */
 
   if (path === '/api/orders' && method === 'GET') {
-    return json(200, clone(db.orders));
+    const ownerId = params.userId || headers?.['x-user-id'] || null;
+    const list = ownerId
+      ? db.orders.filter((o) => o.userId === ownerId)
+      : db.orders;
+    return json(200, clone(list));
   }
 
   if (path === '/api/orders' && method === 'POST') {
     if (!body || !body.items || !body.items.length) return error(422, 'Đơn hàng phải có ít nhất một sản phẩm.');
+    mockOrderSeq += 1;
+    const ownerId = body.userId || headers?.['x-user-id'] || null;
     const newOrder = {
-      id: 'order-' + Date.now(),
       ...clone(body),
+      ...(ownerId ? { userId: ownerId } : {}),
+      id: `order-${Date.now()}-${mockOrderSeq}`,
       createdAt: new Date().toISOString(),
       status: 'pending',
     };
     db.orders.unshift(newOrder);
     saveDb(db);
-    return json(201, newOrder);
+    return json(201, clone(newOrder));
   }
 
   const orderMatch = path.match(/^\/api\/orders\/([^/]+)$/);
   if (orderMatch && method === 'GET') {
-    const order = db.orders.find((o) => o.id === orderMatch[1]);
+    const ownerId = params.userId || headers?.['x-user-id'] || null;
+    const order = db.orders.find(
+      (o) => o.id === orderMatch[1] && (!ownerId || o.userId === ownerId),
+    );
     if (!order) return error(404, 'Không tìm thấy đơn hàng.');
     return json(200, clone(order));
   }
 
   const orderStatusMatch = path.match(/^\/api\/orders\/([^/]+)\/status$/);
   if (orderStatusMatch && method === 'PATCH') {
-    const order = db.orders.find((o) => o.id === orderStatusMatch[1]);
+    const ownerId = body?.userId || params.userId || headers?.['x-user-id'] || null;
+    const order = db.orders.find(
+      (o) => o.id === orderStatusMatch[1] && (!ownerId || o.userId === ownerId),
+    );
     if (!order) return error(404, 'Không tìm thấy đơn hàng.');
-    Object.assign(order, clone(body), { statusUpdatedAt: new Date().toISOString() });
+    const nextStatus = body?.status;
+    const currentStatus = order.status ?? 'pending';
+    const allowedNext = {
+      pending: ['confirmed', 'cancelled'],
+      confirmed: ['shipping', 'cancelled'],
+      shipping: ['delivered'],
+      delivered: [],
+      cancelled: [],
+    };
+    if (!nextStatus || !(allowedNext[currentStatus] || []).includes(nextStatus)) {
+      return error(422, 'Trạng thái hiện tại không cho phép thao tác này.');
+    }
+    order.status = nextStatus;
+    if (nextStatus === 'cancelled') {
+      order.cancelledAt = new Date().toISOString();
+    } else {
+      order.statusUpdatedAt = new Date().toISOString();
+    }
     saveDb(db);
     return json(200, clone(order));
   }
@@ -409,8 +444,12 @@ export async function request({ method = 'GET', url, body, headers = {} }) {
     parsedBody = body;
   }
 
+  const normalizedHeaders = Object.fromEntries(
+    Object.entries(headers || {}).map(([k, v]) => [k.toLowerCase(), v]),
+  );
+
   try {
-    const result = await router(method.toUpperCase(), path, params, parsedBody, db);
+    const result = await router(method.toUpperCase(), path, params, parsedBody, normalizedHeaders, db);
     const time = Math.round(performance.now() - start);
     const size = new Blob([result.raw]).size;
     return { ...result, time, size };
