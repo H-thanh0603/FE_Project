@@ -1,7 +1,6 @@
+import { FREE_SHIPPING_THRESHOLD } from '../../../services/cartService';
 import formatPrice from '../../../utils/formatPrice';
 import './FreeShippingProgress.css';
-
-const FREE_SHIPPING_THRESHOLD = 1500000;
 
 /**
  * Thanh tiến độ miễn phí vận chuyển trong giỏ hàng.

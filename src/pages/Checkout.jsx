@@ -5,6 +5,11 @@ import { useAuth } from '../context/AuthContext';
 import { useAddresses } from '../context/AddressContext';
 import { useNotifications } from '../context/NotificationContext';
 import { saveOrder } from '../services/orderService';
+import {
+  SHIPPING_METHODS,
+  calculateShippingCost,
+  getShippingMethod,
+} from '../services/cartService';
 import useCatalog from '../hooks/useCatalog';
 import { deductStockForItems, validateStockForItems } from '../services/stockService';
 import CouponInput from '../components/cart/CouponInput/CouponInput';
@@ -27,7 +32,7 @@ const PAYMENT_METHODS = [
 ];
 const CHECKOUT_STEPS = [
   { id: 'details', label: 'Thông tin nhận hàng' },
-  { id: 'payment', label: 'Thanh toán' },
+  { id: 'payment', label: 'Giao hàng & thanh toán' },
   { id: 'review', label: 'Xác nhận đơn hàng' },
 ];
 
@@ -56,12 +61,15 @@ export default function Checkout() {
     address: defaultAddress?.address ?? '',
   }));
   const [step, setStep] = useState('details');
+  const [shippingId, setShippingId] = useState('standard');
   const [paymentId, setPaymentId] = useState('cod');
   const [error, setError] = useState('');
   const [placedOrder, setPlacedOrder] = useState(null);
 
+  const shippingMethod = getShippingMethod(shippingId);
+  const shippingCost = calculateShippingCost(total, shippingId);
   const paymentMethod = PAYMENT_METHODS.find((method) => method.id === paymentId);
-  const orderTotal = total - discount;
+  const orderTotal = Math.max(0, total - discount) + shippingCost;
 
   const setField = (field) => (event) => {
     setForm((previous) => ({ ...previous, [field]: event.target.value }));
@@ -134,6 +142,11 @@ export default function Checkout() {
       discount: {
         code: coupon?.code ?? null,
         amount: discount,
+      },
+      shipping: {
+        id: shippingMethod.id,
+        name: shippingMethod.name,
+        cost: shippingCost,
       },
       payment: {
         id: paymentMethod.id,
@@ -307,11 +320,35 @@ export default function Checkout() {
             {step === 'payment' && (
               <section className="checkout-section">
                 <div>
-                  <h2 className="checkout-section-title">Thanh Toán</h2>
-                  <p className="page-note">Chọn phương thức thanh toán cho đơn hàng.</p>
+                  <h2 className="checkout-section-title">Giao Hàng & Thanh Toán</h2>
+                  <p className="page-note">Chọn hình thức vận chuyển và phương thức thanh toán cho đơn hàng.</p>
                 </div>
 
                 <form className="form" onSubmit={continueToReview}>
+                  <fieldset className="checkout-choice-group">
+                    <legend>Phương thức vận chuyển</legend>
+                    {SHIPPING_METHODS.map((method) => {
+                      const cost = calculateShippingCost(total, method.id);
+                      return (
+                        <label key={method.id} className="checkout-choice">
+                          <input
+                            type="radio"
+                            name="shipping"
+                            value={method.id}
+                            checked={shippingId === method.id}
+                            onChange={() => setShippingId(method.id)}
+                          />
+                          <span className="checkout-choice-copy">
+                            <strong>
+                              {method.name} — {cost === 0 ? 'Miễn phí' : formatPrice(cost)}
+                            </strong>
+                            {method.description && <span>{method.description}</span>}
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </fieldset>
+
                   <fieldset className="checkout-choice-group checkout-payment-options">
                     <legend>Phương thức thanh toán</legend>
                     {PAYMENT_METHODS.map((method) => (
@@ -373,7 +410,7 @@ export default function Checkout() {
                   </div>
                   <div className="checkout-review-block">
                     <div className="checkout-review-heading">
-                      <strong>Thanh toán</strong>
+                      <strong>Vận chuyển & thanh toán</strong>
                       <button
                         type="button"
                         className="address-text-button"
@@ -382,7 +419,11 @@ export default function Checkout() {
                         Chỉnh sửa
                       </button>
                     </div>
-                    <p>{paymentMethod.name}</p>
+                    <p>
+                      Giao hàng: {shippingMethod.name} (
+                      {shippingCost === 0 ? 'Miễn phí' : formatPrice(shippingCost)})
+                    </p>
+                    <p>Thanh toán: {paymentMethod.name}</p>
                     {paymentMethod.description && <p>{paymentMethod.description}</p>}
                     <p className="checkout-simulation-note">Phương thức thanh toán chỉ được mô phỏng.</p>
                   </div>
@@ -428,6 +469,10 @@ export default function Checkout() {
                     <strong>-{formatPrice(discount)}</strong>
                   </p>
                 )}
+                <p>
+                  <span>Vận chuyển ({shippingMethod.id === 'express' ? 'nhanh' : 'tiêu chuẩn'})</span>
+                  <strong>{shippingCost === 0 ? 'Miễn phí' : formatPrice(shippingCost)}</strong>
+                </p>
                 <p className="checkout-grand-total">
                   <span>Tổng thanh toán</span>
                   <strong>{formatPrice(orderTotal)}</strong>

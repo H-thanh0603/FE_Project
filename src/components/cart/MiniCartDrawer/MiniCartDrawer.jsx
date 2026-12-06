@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useCart } from '../../../context/CartContext';
+import { calculateShippingCost } from '../../../services/cartService';
 import useFocusTrap from '../../../hooks/useFocusTrap';
 import FreeShippingProgress from '../FreeShippingProgress/FreeShippingProgress';
 import formatPrice from '../../../utils/formatPrice';
@@ -46,7 +47,8 @@ export default function MiniCartDrawer() {
 
   if (!isDrawerOpen) return null;
 
-  const finalTotal = Math.max(0, total - discount);
+  const shippingCost = calculateShippingCost(total, 'standard');
+  const finalTotal = Math.max(0, total - discount) + shippingCost;
 
   return (
     <div
@@ -210,6 +212,10 @@ export default function MiniCartDrawer() {
                 <strong>−{formatPrice(discount)}</strong>
               </div>
             )}
+            <div className="mini-cart-summary-row">
+              <span>Vận chuyển (tiêu chuẩn)</span>
+              <strong>{shippingCost === 0 ? 'Miễn phí' : formatPrice(shippingCost)}</strong>
+            </div>
             <div className="mini-cart-summary-row mini-cart-total-row">
               <span>Tổng cộng</span>
               <strong className="mini-cart-total-value">{formatPrice(finalTotal)}</strong>
