@@ -35,7 +35,7 @@ function matchesStatus(product, status) {
 }
 
 export default function Products() {
-  const { getProducts, getBrands } = useCatalog();
+  const { getProducts, getBrands, isLoading: catalogLoading, isError: catalogError, refetch } = useCatalog();
   useDocumentTitle('Tất cả sản phẩm');
   const products = getProducts();
   const brands = getBrands();
@@ -322,7 +322,15 @@ export default function Products() {
           sản phẩm phù hợp ({products.length} sản phẩm trong cửa hàng)
         </p>
 
-        {loading ? (
+        {catalogError ? (
+          <div className="empty-state">
+            <span className="icon">error</span>
+            <p>Không tải được danh mục sản phẩm từ API.</p>
+            <button type="button" className="btn btn--dark" onClick={refetch}>
+              Thử lại
+            </button>
+          </div>
+        ) : catalogLoading || loading ? (
           <div className="product-grid" aria-busy="true" aria-label="Đang tải sản phẩm">
             {Array.from({ length: Math.min(visibleProducts.length || PAGE_SIZE, PAGE_SIZE) }, (_, i) => (
               <ProductCardSkeleton key={i} />

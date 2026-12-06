@@ -2,10 +2,11 @@ import { useMemo, useState } from 'react';
 import homepage from '../../data/homepage.json';
 import useCatalog from '../../hooks/useCatalog';
 import ProductCard from '../product/ProductCard/ProductCard';
+import ProductCardSkeleton from '../common/Skeleton/ProductCardSkeleton';
 import QuickViewModal from '../product/QuickViewModal/QuickViewModal';
 
 export default function FeaturedProducts() {
-  const { getProducts } = useCatalog();
+  const { getProducts, isLoading, isError, refetch } = useCatalog();
   const { featured } = homepage;
   const products = getProducts();
   const [tab, setTab] = useState(featured.tabs[0]?.id ?? 'new');
@@ -39,15 +40,31 @@ export default function FeaturedProducts() {
           </div>
         </div>
 
-        <div className="featured-grid">
-          {filtered.map((product) => (
-            <ProductCard
-              key={product.id}
-              product={product}
-              onQuickView={setQuickViewProduct}
-            />
-          ))}
-        </div>
+        {isError ? (
+          <div className="empty-state">
+            <span className="icon">error</span>
+            <p>Không tải được danh mục sản phẩm từ API.</p>
+            <button type="button" className="btn btn--dark" onClick={refetch}>
+              Thử lại
+            </button>
+          </div>
+        ) : isLoading ? (
+          <div className="featured-grid" aria-busy="true" aria-label="Đang tải sản phẩm nổi bật">
+            {Array.from({ length: 4 }, (_, i) => (
+              <ProductCardSkeleton key={i} />
+            ))}
+          </div>
+        ) : (
+          <div className="featured-grid">
+            {filtered.map((product) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                onQuickView={setQuickViewProduct}
+              />
+            ))}
+          </div>
+        )}
 
         <QuickViewModal
           product={quickViewProduct}

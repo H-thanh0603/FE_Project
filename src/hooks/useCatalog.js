@@ -1,9 +1,20 @@
-import { useMemo } from 'react';
-import { catalogApi } from '../services/productService';
+import { useCallback, useMemo } from 'react';
+import { useGetBrandsQuery, useGetProductsQuery } from '../services/productService';
+
+const EMPTY = [];
 
 export default function useCatalog() {
-  const { data: products } = catalogApi.endpoints.getProducts.useQueryState();
-  const { data: brands } = catalogApi.endpoints.getBrands.useQueryState();
+  const productsQuery = useGetProductsQuery();
+  const brandsQuery = useGetBrandsQuery();
+  const products = productsQuery.data ?? EMPTY;
+  const brands = brandsQuery.data ?? EMPTY;
+  const isError = productsQuery.isError || brandsQuery.isError;
+  const isLoading = !isError && (!productsQuery.data || !brandsQuery.data);
+
+  const refetch = useCallback(() => {
+    productsQuery.refetch();
+    brandsQuery.refetch();
+  }, [productsQuery, brandsQuery]);
 
   return useMemo(() => {
     function getProducts() {
@@ -50,6 +61,15 @@ export default function useCatalog() {
         .map(({ candidate }) => candidate);
     }
 
-    return { getProducts, getProductById, getBrands, getBrandName, getRelatedProducts };
-  }, [products, brands]);
+    return {
+      getProducts,
+      getProductById,
+      getBrands,
+      getBrandName,
+      getRelatedProducts,
+      isLoading,
+      isError,
+      refetch,
+    };
+  }, [products, brands, isLoading, isError, refetch]);
 }

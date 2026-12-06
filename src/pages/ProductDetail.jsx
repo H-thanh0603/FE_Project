@@ -18,12 +18,13 @@ import { isEmail } from '../utils/validators';
 import { getProductBadge } from '../utils/productLabels';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import SizeGuideModal from '../components/product/SizeGuideModal/SizeGuideModal';
+import Loading from '../components/common/Loading/Loading';
 import ProductReviews from '../components/product/ProductReviews/ProductReviews';
 import RelatedProducts from '../components/product/RelatedProducts/RelatedProducts';
 import ProductGallery from '../components/product/ProductGallery/ProductGallery';
 
 export default function ProductDetail() {
-  const { getProductById, getBrandName } = useCatalog();
+  const { getProductById, getBrandName, isLoading, isError, refetch } = useCatalog();
   const { id } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const product = getProductById(id);
@@ -81,6 +82,33 @@ export default function ProductDetail() {
     nextParams.set('color', colorway.name);
     setSearchParams(nextParams, { replace: true });
   };
+
+  if (isLoading) {
+    return (
+      <div className="container">
+        <div className="page">
+          <Loading message="Đang tải thông tin sản phẩm..." />
+        </div>
+      </div>
+    );
+  }
+
+  if (isError) {
+    return (
+      <div className="container">
+        <div className="page">
+          <h1 className="section-title">Không Tải Được Sản Phẩm</h1>
+          <div className="empty-state">
+            <span className="icon">error</span>
+            <p>Không kết nối được tới API danh mục. Vui lòng thử lại.</p>
+            <button type="button" className="btn btn--dark" onClick={refetch}>
+              Thử lại
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!product) {
     return (

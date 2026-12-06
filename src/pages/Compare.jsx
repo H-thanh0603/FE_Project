@@ -2,10 +2,11 @@ import { Link } from 'react-router-dom';
 import useCatalog from '../hooks/useCatalog';
 import { useCompare, MAX_COMPARE } from '../context/CompareContext';
 import CompareTable from '../components/compare/CompareTable/CompareTable';
+import Loading from '../components/common/Loading/Loading';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 
 export default function Compare() {
-  const { getProductById } = useCatalog();
+  const { getProductById, isLoading, isError, refetch } = useCatalog();
   useDocumentTitle('So sánh sản phẩm');
   const { productIds, clearCompare } = useCompare();
   const products = productIds.map(getProductById).filter(Boolean);
@@ -22,7 +23,17 @@ export default function Compare() {
           Đang so sánh <strong>{products.length}/{MAX_COMPARE}</strong> sản phẩm
         </p>
 
-        {products.length === 0 ? (
+        {isError ? (
+          <div className="empty-state">
+            <span className="icon">error</span>
+            <p>Không tải được danh mục sản phẩm từ API.</p>
+            <button type="button" className="btn btn--dark" onClick={refetch}>
+              Thử lại
+            </button>
+          </div>
+        ) : isLoading && productIds.length > 0 ? (
+          <Loading message="Đang tải sản phẩm để so sánh..." />
+        ) : products.length === 0 ? (
           <div className="empty-state">
             <span className="icon">compare_arrows</span>
             <p>
