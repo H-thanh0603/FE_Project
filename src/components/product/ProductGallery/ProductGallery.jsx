@@ -168,12 +168,8 @@ export default function ProductGallery({
 
       {isLightboxOpen && currentSlide && (
         <div
-          ref={lightboxRef}
           className="gallery-lightbox-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Xem ảnh lớn: ${currentSlide.label}`}
-          tabIndex={-1}
+          role="presentation"
           onClick={(event) => {
             if (event.target === event.currentTarget) {
               setIsLightboxOpen(false);
@@ -181,6 +177,14 @@ export default function ProductGallery({
             }
           }}
         >
+          <div
+            ref={lightboxRef}
+            className="gallery-lightbox-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Xem ảnh lớn: ${currentSlide.label}`}
+            tabIndex={-1}
+          >
           <div className="gallery-lightbox-toolbar">
             <span className="gallery-lightbox-caption">
               {currentSlide.label}
@@ -224,12 +228,18 @@ export default function ProductGallery({
               </button>
             )}
 
-            <img
-              src={currentSlide.src}
-              alt={currentSlide.label}
-              className={`gallery-lightbox-img${lightboxZoomed ? ' is-zoomed' : ''}`}
+            <button
+              type="button"
+              className="gallery-lightbox-img-btn"
+              aria-label={lightboxZoomed ? 'Thu nhỏ ảnh' : 'Phóng to ảnh'}
               onClick={() => setLightboxZoomed((prev) => !prev)}
-            />
+            >
+              <img
+                src={currentSlide.src}
+                alt={currentSlide.label}
+                className={`gallery-lightbox-img${lightboxZoomed ? ' is-zoomed' : ''}`}
+              />
+            </button>
 
             {slides.length > 1 && (
               <button
@@ -244,6 +254,7 @@ export default function ProductGallery({
                 <span className="icon">chevron_right</span>
               </button>
             )}
+          </div>
           </div>
         </div>
       )}

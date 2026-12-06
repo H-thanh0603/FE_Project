@@ -96,7 +96,7 @@ const sleep = () =>
 /* ─── Parse URL ──────────────────────────────────────────────────── */
 
 function parseUrl(url) {
-  const [pathAndQuery, ...hashes] = url.split('#');
+  const [pathAndQuery] = url.split('#');
   const [pathPart, queryString] = pathAndQuery.split('?');
   const path = pathPart.replace(/\/+$/, '') || '/';
 
@@ -121,8 +121,6 @@ async function router(method, path, params, body, headers, db) {
 
   const error = (status, message, extra = {}) =>
     json(status, { error: message, ...extra });
-
-  const noContent = () => json(204, null);
 
   /* helpers */
   const findProduct = (id) => {

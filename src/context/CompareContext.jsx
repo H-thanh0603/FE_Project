@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo } from 'react';
+import { createContext, useCallback, useContext, useMemo } from 'react';
 import useLocalStorage from '../hooks/useLocalStorage';
 import { STORAGE_KEYS } from '../utils/constants';
 
@@ -10,20 +10,25 @@ export function CompareProvider({ children }) {
   // Danh sách id sản phẩm đang so sánh, tối đa MAX_COMPARE
   const [productIds, setProductIds] = useLocalStorage(STORAGE_KEYS.COMPARE, []);
 
-  const isComparing = (productId) => productIds.includes(productId);
+  const isComparing = useCallback((productId) => productIds.includes(productId), [productIds]);
   const isFull = productIds.length >= MAX_COMPARE;
 
-  const toggleCompare = (productId) =>
-    setProductIds((prev) => {
-      if (prev.includes(productId)) return prev.filter((id) => id !== productId);
-      if (prev.length >= MAX_COMPARE) return prev;
-      return [...prev, productId];
-    });
+  const toggleCompare = useCallback(
+    (productId) =>
+      setProductIds((prev) => {
+        if (prev.includes(productId)) return prev.filter((id) => id !== productId);
+        if (prev.length >= MAX_COMPARE) return prev;
+        return [...prev, productId];
+      }),
+    [setProductIds],
+  );
 
-  const removeCompare = (productId) =>
-    setProductIds((prev) => prev.filter((id) => id !== productId));
+  const removeCompare = useCallback(
+    (productId) => setProductIds((prev) => prev.filter((id) => id !== productId)),
+    [setProductIds],
+  );
 
-  const clearCompare = () => setProductIds([]);
+  const clearCompare = useCallback(() => setProductIds([]), [setProductIds]);
 
   const value = useMemo(
     () => ({
@@ -34,7 +39,7 @@ export function CompareProvider({ children }) {
       removeCompare,
       clearCompare,
     }),
-    [productIds],
+    [productIds, isComparing, isFull, toggleCompare, removeCompare, clearCompare],
   );
 
   return <CompareContext.Provider value={value}>{children}</CompareContext.Provider>;

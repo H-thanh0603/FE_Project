@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo } from 'react';
+import { createContext, useCallback, useContext, useMemo } from 'react';
 import useLocalStorage from '../hooks/useLocalStorage';
 import { STORAGE_KEYS } from '../utils/constants';
 
@@ -8,18 +8,21 @@ export function WishlistProvider({ children }) {
   // Danh sách id sản phẩm yêu thích, lưu trong LocalStorage
   const [productIds, setProductIds] = useLocalStorage(STORAGE_KEYS.WISHLIST, []);
 
-  const toggleWishlist = (productId) =>
-    setProductIds((prev) =>
-      prev.includes(productId)
-        ? prev.filter((id) => id !== productId)
-        : [...prev, productId],
-    );
+  const toggleWishlist = useCallback(
+    (productId) =>
+      setProductIds((prev) =>
+        prev.includes(productId)
+          ? prev.filter((id) => id !== productId)
+          : [...prev, productId],
+      ),
+    [setProductIds],
+  );
 
-  const isWishlisted = (productId) => productIds.includes(productId);
+  const isWishlisted = useCallback((productId) => productIds.includes(productId), [productIds]);
 
   const value = useMemo(
     () => ({ productIds, toggleWishlist, isWishlisted }),
-    [productIds],
+    [productIds, toggleWishlist, isWishlisted],
   );
 
   return <WishlistContext.Provider value={value}>{children}</WishlistContext.Provider>;

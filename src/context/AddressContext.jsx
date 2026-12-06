@@ -1,9 +1,10 @@
-import { createContext, useContext, useMemo } from 'react';
+import { createContext, useCallback, useContext, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 import useLocalStorage from '../hooks/useLocalStorage';
 import { STORAGE_KEYS } from '../utils/constants';
 
 const AddressContext = createContext(null);
+const EMPTY_ADDRESSES = [];
 
 function createAddressId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
@@ -13,9 +14,9 @@ export function AddressProvider({ children }) {
   const { user } = useAuth();
   const [addressBooks, setAddressBooks] = useLocalStorage(STORAGE_KEYS.ADDRESSES, {});
   const ownerId = user ? user.id ?? user.email.toLowerCase() : null;
-  const addresses = ownerId ? addressBooks[ownerId] ?? [] : [];
+  const addresses = ownerId ? addressBooks[ownerId] ?? EMPTY_ADDRESSES : EMPTY_ADDRESSES;
 
-  const addAddress = (address) => {
+  const addAddress = useCallback((address) => {
     if (!ownerId) return;
 
     const newAddress = {
@@ -39,9 +40,9 @@ export function AddressProvider({ children }) {
         ],
       };
     });
-  };
+  }, [ownerId, setAddressBooks]);
 
-  const updateAddress = (addressId, changes) => {
+  const updateAddress = useCallback((addressId, changes) => {
     if (!ownerId) return;
 
     setAddressBooks((previous) => {
@@ -57,9 +58,9 @@ export function AddressProvider({ children }) {
       }
       return { ...previous, [ownerId]: updated };
     });
-  };
+  }, [ownerId, setAddressBooks]);
 
-  const deleteAddress = (addressId) => {
+  const deleteAddress = useCallback((addressId) => {
     if (!ownerId) return;
 
     setAddressBooks((previous) => {
@@ -71,9 +72,9 @@ export function AddressProvider({ children }) {
       }
       return { ...previous, [ownerId]: remaining };
     });
-  };
+  }, [ownerId, setAddressBooks]);
 
-  const setDefaultAddress = (addressId) => {
+  const setDefaultAddress = useCallback((addressId) => {
     if (!ownerId) return;
 
     setAddressBooks((previous) => ({
@@ -83,11 +84,11 @@ export function AddressProvider({ children }) {
         isDefault: item.id === addressId,
       })),
     }));
-  };
+  }, [ownerId, setAddressBooks]);
 
   const value = useMemo(
     () => ({ addresses, addAddress, updateAddress, deleteAddress, setDefaultAddress }),
-    [addresses, ownerId],
+    [addresses, addAddress, updateAddress, deleteAddress, setDefaultAddress],
   );
 
   return <AddressContext.Provider value={value}>{children}</AddressContext.Provider>;

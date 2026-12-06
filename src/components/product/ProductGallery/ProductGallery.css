@@ -146,6 +146,22 @@
   overflow: auto;
 }
 
+.gallery-lightbox-dialog {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+.gallery-lightbox-img-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .gallery-lightbox-img {
   max-width: min(92vw, 960px);
   max-height: 82vh;

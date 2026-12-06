@@ -164,7 +164,9 @@ export default function Navbar() {
         <div
           className="mobile-nav-backdrop"
           role="presentation"
-          onClick={() => setMobileMenuOpen(false)}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setMobileMenuOpen(false);
+          }}
         >
           <aside
             ref={mobileDrawerRef}
@@ -174,7 +176,6 @@ export default function Navbar() {
             aria-modal="true"
             aria-label="Menu di động"
             tabIndex={-1}
-            onClick={(event) => event.stopPropagation()}
           >
             <div className="mobile-nav-head">
               <img src="/images/logo.svg" alt="KINETIC" className="mobile-nav-logo" />

@@ -67,7 +67,7 @@ export default function ProductDetail() {
       clearTimeout(justAddedTimerRef.current);
       justAddedTimerRef.current = null;
     }
-  }, [product?.id]);
+  }, [product]);
 
   useEffect(() => () => {
     if (justAddedTimerRef.current) clearTimeout(justAddedTimerRef.current);
