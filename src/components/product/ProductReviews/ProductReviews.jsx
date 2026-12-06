@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
-import { getProductReviews, addProductReview } from '../../../services/reviewService';
+import { useGetReviewsQuery, useAddReviewMutation } from '../../../services/reviewsApi';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
+import Loading from '../../common/Loading/Loading';
 import './ProductReviews.css';
 
 /**
@@ -13,17 +14,17 @@ import './ProductReviews.css';
 export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
   const { user } = useAuth();
   const { showToast } = useToast();
-  const [reviews, setReviews] = useState([]);
+  const {
+    data: reviews = [],
+    isLoading,
+    isError,
+    refetch,
+  } = useGetReviewsQuery(productId, { skip: !productId });
+  const [addReview, { isLoading: isSubmitting }] = useAddReviewMutation();
   const [rating, setRating] = useState(5);
   const [hoverRating, setHoverRating] = useState(0);
   const [author, setAuthor] = useState('');
   const [comment, setComment] = useState('');
-
-  useEffect(() => {
-    if (productId) {
-      setReviews(getProductReviews(productId));
-    }
-  }, [productId]);
 
   useEffect(() => {
     if (user?.name) {
@@ -36,23 +37,26 @@ export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
       ? reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length
       : fallbackRating;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!comment.trim()) {
-      showToast('Vui lòng nhập nội dung nhận xét.');
+      showToast('Vui lòng nhập nội dung nhận xét.', 'info');
       return;
     }
 
-    const newRev = addProductReview({
-      productId,
-      author: author.trim() || user?.name || 'Khách hàng',
-      rating,
-      comment,
-    });
-
-    setReviews((prev) => [newRev, ...prev]);
-    setComment('');
-    showToast('Cảm ơn bạn đã gửi đánh giá cho sản phẩm!');
+    try {
+      await addReview({
+        productId,
+        author: author.trim() || user?.name || 'Khách hàng',
+        rating,
+        comment: comment.trim(),
+      }).unwrap();
+      setComment('');
+      showToast('Cảm ơn bạn đã gửi đánh giá cho sản phẩm!');
+    } catch (err) {
+      showToast(err?.data?.error || 'Không thể gửi đánh giá lúc này. Vui lòng thử lại.', 'info');
+    }
   };
 
   return (
@@ -85,7 +89,17 @@ export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
       </div>
 
       <div className="reviews-list">
-        {reviews.length === 0 ? (
+        {isLoading ? (
+          <Loading message="Đang tải đánh giá sản phẩm..." />
+        ) : isError ? (
+          <div className="empty-state" style={{ padding: '2rem 1rem' }}>
+            <span className="icon">error</span>
+            <p>Không tải được danh sách đánh giá từ API.</p>
+            <button type="button" className="btn btn--outline" onClick={refetch}>
+              Thử lại
+            </button>
+          </div>
+        ) : reviews.length === 0 ? (
           <div className="empty-state" style={{ padding: '2rem 1rem' }}>
             <span className="icon">rate_review</span>
             <p>Chưa có đánh giá nào cho sản phẩm này. Hãy là người đầu tiên để lại nhận xét!</p>
@@ -182,10 +196,11 @@ export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
           <button
             type="submit"
             className="btn btn--dark"
+            disabled={isSubmitting}
             style={{ alignSelf: 'flex-start' }}
           >
             <span className="icon">send</span>
-            Gửi đánh giá
+            {isSubmitting ? 'Đang gửi...' : 'Gửi đánh giá'}
           </button>
         </div>
       </form>

@@ -3,7 +3,8 @@ import { useDispatch, useSelector, useStore } from 'react-redux';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cartActions } from '../store/cartSlice';
 import { calculateItemCount, calculateTotal } from '../services/cartService';
-import { calculateDiscount, validateCoupon } from '../services/couponService';
+import { calculateDiscount } from '../services/couponService';
+import { useValidateCouponMutation } from '../services/couponsApi';
 import { getSizeStock } from '../services/stockService';
 import useCatalog from '../hooks/useCatalog';
 import { useAuth } from './AuthContext';
@@ -21,6 +22,7 @@ export function useCart() {
   const { user } = useAuth();
   const { getProductById } = useCatalog();
   const { showToast, dismissToast } = useToast();
+  const [validateCouponRequest] = useValidateCouponMutation();
   const { items, coupon, isDrawerOpen } = useSelector((state) => state.cart);
   const total = calculateTotal(items);
   const openDrawer = useCallback(() => dispatch(cartActions.openDrawer()), [dispatch]);
@@ -134,10 +136,20 @@ export function useCart() {
       for (const removal of store.getState().cart.pendingRemovals) dismissToast(removal.undoId);
       dispatch(cartActions.clearCart());
     },
-    applyCoupon: (code) => {
-      const result = validateCoupon(code, total);
-      if (result.ok) dispatch(cartActions.setCoupon(result.coupon));
-      return result;
+    applyCoupon: async (code) => {
+      try {
+        const result = await validateCouponRequest({ code, subtotal: total }).unwrap();
+        if (result?.coupon) {
+          dispatch(cartActions.setCoupon(result.coupon));
+          return { ok: true, coupon: result.coupon };
+        }
+        return { ok: false, error: 'Không thể áp dụng mã giảm giá.' };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err?.data?.error || 'Không kiểm tra được mã giảm giá. Vui lòng thử lại.',
+        };
+      }
     },
     removeCoupon: () => dispatch(cartActions.setCoupon(null)),
     openDrawer,

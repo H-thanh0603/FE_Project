@@ -10,6 +10,8 @@
 
 import originalProducts from '../data/products.json';
 import originalBrands from '../data/brands.json';
+import { COUPONS } from './couponService.js';
+import { INITIAL_REVIEWS } from './reviewService.js';
 
 const DB_KEY = 'shoe_store_mock_db';
 const DELAY_MIN = 200;
@@ -36,30 +38,10 @@ function initDb() {
     brands: originalBrands,
     cart: { items: [] },
     orders: [],
-    reviews: [],
+    reviews: clone(INITIAL_REVIEWS),
+    reviewsSeeded: true,
     notifications: [],
-    coupons: [
-      {
-        id: 'WELCOME15',
-        code: 'WELCOME15',
-        discount: 15,
-        type: 'percent',
-        minSubtotal: 0,
-        usageLimit: 100,
-        used: 0,
-        expiresAt: '2027-12-31T23:59:59.999Z',
-      },
-      {
-        id: 'KINETIC200',
-        code: 'KINETIC200',
-        discount: 200000,
-        type: 'fixed',
-        minSubtotal: 1000000,
-        usageLimit: 50,
-        used: 0,
-        expiresAt: '2027-12-31T23:59:59.999Z',
-      },
-    ],
+    coupons: clone(COUPONS),
     users: [
       {
         id: 'user-1',
@@ -77,7 +59,25 @@ function initDb() {
 }
 
 function loadDb() {
-  return getDb() || initDb();
+  const existing = getDb();
+  if (!existing) return initDb();
+  let migrated = false;
+  if (!Array.isArray(existing.coupons) || !existing.coupons.some((c) => c.label && typeof c.value === 'number')) {
+    existing.coupons = clone(COUPONS);
+    migrated = true;
+  }
+  if (!existing.reviewsSeeded) {
+    const current = Array.isArray(existing.reviews) ? existing.reviews : [];
+    const existingIds = new Set(current.map((r) => r.id));
+    existing.reviews = [
+      ...current,
+      ...clone(INITIAL_REVIEWS).filter((r) => !existingIds.has(r.id)),
+    ];
+    existing.reviewsSeeded = true;
+    migrated = true;
+  }
+  if (migrated) saveDb(existing);
+  return existing;
 }
 
 function saveDb(db) {
@@ -373,30 +373,39 @@ async function router(method, path, params, body, headers, db) {
   }
 
   if (path === '/api/reviews' && method === 'POST') {
-    if (!body || !body.productId || !body.rating) return error(422, 'Thiếu productId hoặc rating.');
+    if (!body || !body.productId || !body.rating || !String(body.comment || '').trim()) {
+      return error(422, 'Thiếu productId, rating hoặc nội dung nhận xét.');
+    }
     const newReview = {
-      id: 'rev-' + Date.now(),
-      ...clone(body),
+      id: `rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      productId: body.productId,
+      author: String(body.author || '').trim() || 'Khách hàng',
+      rating: Number(body.rating) || 5,
+      comment: String(body.comment).trim(),
+      date: new Date().toLocaleDateString('vi-VN'),
       createdAt: new Date().toISOString(),
     };
     db.reviews.unshift(newReview);
     saveDb(db);
-    return json(201, newReview);
+    return json(201, clone(newReview));
   }
 
   /* ─── COUPONS ──────────────────────────────────────────────────── */
 
+  if (path === '/api/coupons' && method === 'GET') {
+    return json(200, clone(db.coupons));
+  }
+
   if (path === '/api/coupons/validate' && method === 'POST') {
-    const code = (body?.code || '').trim().toUpperCase();
-    if (!code) return error(422, 'Thiếu mã giảm giá.');
+    const code = String(body?.code ?? '').trim().toUpperCase();
+    if (!code) return error(422, 'Vui lòng nhập mã giảm giá.');
     const coupon = db.coupons.find((c) => c.code === code);
-    if (!coupon) return error(404, 'Mã giảm giá không hợp lệ.');
-    if (coupon.used >= coupon.usageLimit) return error(409, 'Mã giảm giá đã hết lượt sử dụng.');
-    if (new Date(coupon.expiresAt) < new Date()) return error(409, 'Mã giảm giá đã hết hạn.');
-    if (body?.subtotal && coupon.minSubtotal > body.subtotal) {
-      return error(422, `Đơn hàng tối thiểu ${coupon.minSubtotal.toLocaleString('vi-VN')}₫ để áp dụng mã này.`);
+    if (!coupon) return error(404, 'Mã giảm giá không tồn tại.');
+    const subtotal = Number(body?.subtotal ?? 0);
+    if (subtotal < (coupon.minSubtotal ?? 0)) {
+      return error(422, `Mã ${coupon.code} chỉ áp dụng cho đơn từ ${coupon.minSubtotal.toLocaleString('vi-VN')}₫.`);
     }
-    return json(200, { valid: true, coupon: clone(coupon) });
+    return json(200, { ok: true, valid: true, coupon: clone(coupon) });
   }
 
   /* ─── NOTIFICATIONS ────────────────────────────────────────────── */

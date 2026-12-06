@@ -12,17 +12,24 @@ export default function CouponInput() {
   const { showToast } = useToast();
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
-    const result = applyCoupon(code);
-    if (!result.ok) {
-      setError(result.error);
-      return;
+    if (submitting) return;
+    setSubmitting(true);
+    try {
+      const result = await applyCoupon(code);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setError('');
+      setCode('');
+      showToast(`Đã áp dụng mã ${result.coupon.code}.`);
+    } finally {
+      setSubmitting(false);
     }
-    setError('');
-    setCode('');
-    showToast(`Đã áp dụng mã ${result.coupon.code}.`);
   };
 
   if (coupon) {
@@ -63,7 +70,9 @@ export default function CouponInput() {
               setError('');
             }}
           />
-          <button type="submit" className="btn btn--outline">Áp dụng</button>
+          <button type="submit" className="btn btn--outline" disabled={submitting}>
+            {submitting ? 'Đang kiểm tra...' : 'Áp dụng'}
+          </button>
         </span>
       </label>
       {error && <span className="field-error" role="alert">{error}</span>}

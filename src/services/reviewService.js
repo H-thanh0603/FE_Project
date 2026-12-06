@@ -1,7 +1,7 @@
-import { STORAGE_KEYS } from '../utils/constants';
+import { STORAGE_KEYS } from '../utils/constants.js';
 
 /** Dữ liệu đánh giá mẫu khởi tạo ban đầu cho các sản phẩm */
-const INITIAL_REVIEWS = [
+export const INITIAL_REVIEWS = [
   {
     id: 'rev-01',
     productId: 'kinetic-phantom-velocity',

@@ -1,4 +1,5 @@
-import { COUPONS } from '../../../services/couponService';
+import { useState } from 'react';
+import { useGetCouponsQuery } from '../../../services/couponsApi';
 import { useCart } from '../../../context/CartContext';
 import { useToast } from '../../../context/ToastContext';
 import './CouponSuggestions.css';
@@ -9,13 +10,21 @@ import './CouponSuggestions.css';
 export default function CouponSuggestions() {
   const { coupon, applyCoupon, total } = useCart();
   const { showToast } = useToast();
+  const { data: coupons = [], isLoading, isError, refetch } = useGetCouponsQuery();
+  const [applyingCode, setApplyingCode] = useState(null);
 
-  const handleApply = (code) => {
-    const res = applyCoupon(code);
-    if (res.ok) {
-      showToast(`Áp dụng thành công mã ${code}!`);
-    } else {
-      showToast(res.error || 'Không thể áp dụng mã');
+  const handleApply = async (code) => {
+    if (applyingCode) return;
+    setApplyingCode(code);
+    try {
+      const res = await applyCoupon(code);
+      if (res.ok) {
+        showToast(`Áp dụng thành công mã ${code}!`);
+      } else {
+        showToast(res.error || 'Không thể áp dụng mã', 'info');
+      }
+    } finally {
+      setApplyingCode(null);
     }
   };
 
@@ -26,33 +35,47 @@ export default function CouponSuggestions() {
         Mã ưu đãi gợi ý cho bạn
       </div>
 
-      <div className="coupon-suggestions-list">
-        {COUPONS.map((c) => {
-          const isApplied = coupon?.code === c.code;
-          const eligible = total >= c.minSubtotal;
+      {isLoading ? (
+        <p className="page-note">Đang tải danh sách mã ưu đãi...</p>
+      ) : isError ? (
+        <p className="page-note">
+          Không tải được mã ưu đãi.{' '}
+          <button type="button" className="address-text-button" onClick={refetch}>
+            Thử lại
+          </button>
+        </p>
+      ) : (
+        <div className="coupon-suggestions-list">
+          {coupons.map((c) => {
+            const isApplied = coupon?.code === c.code;
+            const eligible = total >= (c.minSubtotal ?? 0);
+            const isApplying = applyingCode === c.code;
 
-          return (
-            <div key={c.code} className="coupon-ticket">
-              <div className="coupon-ticket-info">
-                <span className="coupon-ticket-code">{c.code}</span>
-                <span className="coupon-ticket-desc">{c.label}</span>
+            return (
+              <div key={c.code} className="coupon-ticket">
+                <div className="coupon-ticket-info">
+                  <span className="coupon-ticket-code">{c.code}</span>
+                  <span className="coupon-ticket-desc">{c.label}</span>
+                </div>
+                <button
+                  type="button"
+                  className={`coupon-ticket-btn${isApplied ? ' applied' : ''}`}
+                  onClick={() => handleApply(c.code)}
+                  disabled={isApplied || !eligible || Boolean(applyingCode)}
+                >
+                  {isApplied
+                    ? 'Đã áp dụng'
+                    : isApplying
+                      ? 'Đang áp...'
+                      : eligible
+                        ? 'Áp dụng'
+                        : 'Chưa đủ điều kiện'}
+                </button>
               </div>
-              <button
-                type="button"
-                className={`coupon-ticket-btn${isApplied ? ' applied' : ''}`}
-                onClick={() => handleApply(c.code)}
-                disabled={isApplied || !eligible}
-              >
-                {isApplied
-                  ? 'Đã áp dụng'
-                  : eligible
-                    ? 'Áp dụng'
-                    : 'Chưa đủ điều kiện'}
-              </button>
-            </div>
-          );
-        })}
-      </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }
