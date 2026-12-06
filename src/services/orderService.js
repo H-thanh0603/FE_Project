@@ -97,11 +97,14 @@ export function advanceOrderStatus(orderId, ownerId = null) {
   );
 }
 
+let orderSeq = 0;
+
 export function saveOrder(order, ownerId = null) {
+  orderSeq += 1;
   const newOrder = {
     ...order,
     ...(ownerId ? { userId: ownerId } : {}),
-    id: `order-${Date.now()}`,
+    id: `order-${Date.now()}-${orderSeq}`,
     createdAt: new Date().toISOString(),
   };
   const orders = [newOrder, ...readAllOrders()];
