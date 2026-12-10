@@ -20,9 +20,16 @@ export function WishlistProvider({ children }) {
 
   const isWishlisted = useCallback((productId) => productIds.includes(productId), [productIds]);
 
+  const clearWishlist = useCallback(() => setProductIds([]), [setProductIds]);
+
+  const restoreWishlist = useCallback(
+    (ids) => setProductIds((prev) => Array.from(new Set([...ids, ...prev]))),
+    [setProductIds],
+  );
+
   const value = useMemo(
-    () => ({ productIds, toggleWishlist, isWishlisted }),
-    [productIds, toggleWishlist, isWishlisted],
+    () => ({ productIds, toggleWishlist, isWishlisted, clearWishlist, restoreWishlist }),
+    [productIds, toggleWishlist, isWishlisted, clearWishlist, restoreWishlist],
   );
 
   return <WishlistContext.Provider value={value}>{children}</WishlistContext.Provider>;

@@ -240,6 +240,14 @@ h1, h2, h3, h4 {
   color: var(--color-muted);
 }
 
+.wishlist-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-2);
+  flex-wrap: wrap;
+}
+
 /* Trạng thái rỗng dùng chung */
 .empty-state {
   display: flex;
