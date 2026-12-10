@@ -1,12 +1,25 @@
-import { useState, useEffect } from 'react';
+import { useMemo, useState, useEffect } from 'react';
 import { useGetReviewsQuery, useAddReviewMutation } from '../../../services/reviewsApi';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
 import Loading from '../../common/Loading/Loading';
 import './ProductReviews.css';
 
+const STAR_LEVELS = [5, 4, 3, 2, 1];
+
+function parseReviewDate(dateStr) {
+  if (typeof dateStr !== 'string') return 0;
+  const match = dateStr.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+  if (match) {
+    const [, day, month, year] = match;
+    return Date.UTC(Number(year), Number(month) - 1, Number(day));
+  }
+  const parsed = Date.parse(dateStr);
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
 /**
- * Khối đánh giá sản phẩm: hiển thị danh sách đánh giá và form cho người dùng viết nhận xét.
+ * Khối đánh giá sản phẩm: phân bố sao, lọc/sắp xếp đánh giá và form viết nhận xét.
  * @param {Object} props
  * @param {string} props.productId
  * @param {number} [props.fallbackRating=5.0]
@@ -25,6 +38,8 @@ export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
   const [hoverRating, setHoverRating] = useState(0);
   const [author, setAuthor] = useState('');
   const [comment, setComment] = useState('');
+  const [starFilter, setStarFilter] = useState('all');
+  const [sortBy, setSortBy] = useState('newest');
 
   useEffect(() => {
     if (user?.name) {
@@ -32,10 +47,47 @@ export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
     }
   }, [user]);
 
+  useEffect(() => {
+    setStarFilter('all');
+    setSortBy('newest');
+  }, [productId]);
+
   const averageRating =
     reviews.length > 0
       ? reviews.reduce((sum, r) => sum + r.rating, 0) / reviews.length
       : fallbackRating;
+
+  const ratingCounts = useMemo(() => {
+    const counts = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+    reviews.forEach((rev) => {
+      const bucket = Math.min(5, Math.max(1, Math.round(Number(rev.rating) || 0)));
+      counts[bucket] += 1;
+    });
+    return counts;
+  }, [reviews]);
+
+  const displayedReviews = useMemo(() => {
+    const indexed = reviews
+      .map((rev, index) => ({ rev, index }))
+      .filter(({ rev }) => starFilter === 'all' || Math.round(Number(rev.rating)) === starFilter);
+
+    indexed.sort((a, b) => {
+      if (sortBy === 'rating-desc') {
+        return b.rev.rating - a.rev.rating || a.index - b.index;
+      }
+      if (sortBy === 'rating-asc') {
+        return a.rev.rating - b.rev.rating || a.index - b.index;
+      }
+      const dateDiff = parseReviewDate(b.rev.date) - parseReviewDate(a.rev.date);
+      return dateDiff !== 0 ? dateDiff : a.index - b.index;
+    });
+
+    return indexed.map(({ rev }) => rev);
+  }, [reviews, sortBy, starFilter]);
+
+  const handleToggleStar = (star) => {
+    setStarFilter((prev) => (prev === star ? 'all' : star));
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -53,6 +105,9 @@ export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
         comment: comment.trim(),
       }).unwrap();
       setComment('');
+      if (starFilter !== 'all' && starFilter !== rating) {
+        setStarFilter('all');
+      }
       showToast('Cảm ơn bạn đã gửi đánh giá cho sản phẩm!');
     } catch (err) {
       showToast(err?.data?.error || 'Không thể gửi đánh giá lúc này. Vui lòng thử lại.', 'info');
@@ -64,7 +119,7 @@ export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
       <div className="reviews-summary-card">
         <div className="reviews-score-block">
           <span className="reviews-score-num">{averageRating.toFixed(1)}</span>
-          <div className="reviews-stars-row" aria-label={`Điểm đánh giá: ${averageRating} trên 5 sao`}>
+          <div className="reviews-stars-row" aria-label={`Điểm đánh giá: ${averageRating.toFixed(1)} trên 5 sao`}>
             {[1, 2, 3, 4, 5].map((star) => (
               <span
                 key={star}
@@ -77,6 +132,32 @@ export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
           <span className="reviews-total-text">{reviews.length} lượt đánh giá</span>
         </div>
 
+        <div className="reviews-breakdown" role="group" aria-label="Phân bố đánh giá theo số sao">
+          {STAR_LEVELS.map((star) => {
+            const count = ratingCounts[star];
+            const pct = reviews.length > 0 ? Math.round((count / reviews.length) * 100) : 0;
+            const active = starFilter === star;
+            return (
+              <button
+                key={star}
+                type="button"
+                className={`rating-bar-row${active ? ' active' : ''}`}
+                aria-pressed={active}
+                onClick={() => handleToggleStar(star)}
+              >
+                <span className="rating-bar-label">
+                  {star}
+                  <span className="icon icon--fill" aria-hidden="true">star</span>
+                </span>
+                <span className="rating-bar-track" aria-hidden="true">
+                  <span className="rating-bar-fill" style={{ width: `${pct}%` }} />
+                </span>
+                <span className="rating-bar-count">{count}</span>
+              </button>
+            );
+          })}
+        </div>
+
         <div className="reviews-summary-info">
           <div className="eyebrow">Trải nghiệm thực tế</div>
           <h3 className="section-title" style={{ fontSize: '1.25rem', marginBottom: '0.25rem' }}>
@@ -87,6 +168,46 @@ export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
           </p>
         </div>
       </div>
+
+      {!isLoading && !isError && reviews.length > 0 && (
+        <div className="reviews-controls">
+          <div className="reviews-filter-chips" role="group" aria-label="Lọc đánh giá theo số sao">
+            <button
+              type="button"
+              className={`product-status-chip${starFilter === 'all' ? ' selected' : ''}`}
+              aria-pressed={starFilter === 'all'}
+              onClick={() => setStarFilter('all')}
+            >
+              Tất cả ({reviews.length})
+            </button>
+            {STAR_LEVELS.map((star) => (
+              <button
+                key={star}
+                type="button"
+                className={`product-status-chip${starFilter === star ? ' selected' : ''}`}
+                aria-pressed={starFilter === star}
+                onClick={() => handleToggleStar(star)}
+              >
+                {star}★ ({ratingCounts[star]})
+              </button>
+            ))}
+          </div>
+
+          <label className="reviews-sort-control">
+            <span className="reviews-sort-label">Sắp xếp:</span>
+            <select
+              className="input reviews-sort-select"
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              aria-label="Sắp xếp đánh giá"
+            >
+              <option value="newest">Mới nhất</option>
+              <option value="rating-desc">Điểm cao nhất</option>
+              <option value="rating-asc">Điểm thấp nhất</option>
+            </select>
+          </label>
+        </div>
+      )}
 
       <div className="reviews-list">
         {isLoading ? (
@@ -104,8 +225,20 @@ export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
             <span className="icon">rate_review</span>
             <p>Chưa có đánh giá nào cho sản phẩm này. Hãy là người đầu tiên để lại nhận xét!</p>
           </div>
+        ) : displayedReviews.length === 0 ? (
+          <div className="empty-state" style={{ padding: '2rem 1rem' }}>
+            <span className="icon">filter_alt_off</span>
+            <p>Chưa có đánh giá {starFilter} sao nào cho sản phẩm này.</p>
+            <button
+              type="button"
+              className="btn btn--outline"
+              onClick={() => setStarFilter('all')}
+            >
+              Xem tất cả đánh giá
+            </button>
+          </div>
         ) : (
-          reviews.map((rev) => (
+          displayedReviews.map((rev) => (
             <div key={rev.id} className="review-item">
               <div className="review-item-header">
                 <div className="review-author-group">
