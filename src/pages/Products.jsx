@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import useCatalog from '../hooks/useCatalog';
 import useDebounce from '../hooks/useDebounce';
@@ -68,9 +68,7 @@ export default function Products() {
 
   const [search, setSearch] = useState(requestedQuery);
   const [quickViewProduct, setQuickViewProduct] = useState(null);
-  const [loading, setLoading] = useState(false);
   const debouncedSearch = useDebounce(search);
-  const firstLoad = useRef(true);
   const activeCategory = categories.find((item) => item.category === category);
   const minPriceValue = minPrice === '' ? null : Number(minPrice);
   const maxPriceValue = maxPrice === '' ? null : Number(maxPrice);
@@ -214,28 +212,6 @@ export default function Products() {
     }
   }, [filtered, sort]);
 
-  // Hiện skeleton trong lúc đổi filter hoặc chuyển trang.
-  useEffect(() => {
-    if (firstLoad.current) {
-      firstLoad.current = false;
-      return undefined;
-    }
-    setLoading(true);
-    const timer = setTimeout(() => setLoading(false), 350);
-    return () => clearTimeout(timer);
-  }, [
-    brand,
-    category,
-    color,
-    debouncedSearch,
-    maxPrice,
-    minPrice,
-    page,
-    size,
-    sort,
-    status,
-  ]);
-
   const totalPages = Math.ceil(sorted.length / PAGE_SIZE);
   const currentPage = Math.min(page, Math.max(totalPages, 1));
   const visibleProducts = sorted.slice(
@@ -330,9 +306,9 @@ export default function Products() {
               Thử lại
             </button>
           </div>
-        ) : catalogLoading || loading ? (
+        ) : catalogLoading ? (
           <div className="product-grid" aria-busy="true" aria-label="Đang tải sản phẩm">
-            {Array.from({ length: Math.min(visibleProducts.length || PAGE_SIZE, PAGE_SIZE) }, (_, i) => (
+            {Array.from({ length: PAGE_SIZE }, (_, i) => (
               <ProductCardSkeleton key={i} />
             ))}
           </div>
