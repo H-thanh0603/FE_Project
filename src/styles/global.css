@@ -1626,18 +1626,37 @@ h1, h2, h3, h4 {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: var(--spacing-3);
-    padding: var(--spacing-2) var(--spacing-3);
+    gap: var(--spacing-2);
+    padding: var(--spacing-2) var(--spacing-3) calc(var(--spacing-2) + env(safe-area-inset-bottom, 0px));
     background: var(--color-surface-raised);
     border-top: 1px solid var(--color-border);
     box-shadow: 0 -4px 16px rgba(15, 16, 18, 0.08);
+    transform: translateY(105%);
+    opacity: 0;
+    pointer-events: none;
+    transition: transform 0.25s ease, opacity 0.2s ease;
+  }
+
+  .sticky-buy-bar.is-visible {
+    transform: translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .sticky-buy-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
   }
 
   .sticky-buy-price {
     display: flex;
-    flex-direction: column;
+    align-items: baseline;
+    gap: 6px;
+    flex-wrap: wrap;
     font-family: var(--font-display);
-    font-size: 1.15rem;
+    font-size: 1.05rem;
     font-weight: 700;
     color: var(--color-primary);
     line-height: 1.2;
@@ -1645,19 +1664,50 @@ h1, h2, h3, h4 {
 
   .sticky-buy-price small {
     font-family: var(--font-body);
-    font-size: 0.75rem;
+    font-size: 0.72rem;
     font-weight: 400;
     color: var(--color-muted);
     text-decoration: line-through;
+  }
+
+  .sticky-buy-variant {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 0;
+    border: none;
+    background: none;
+    color: var(--color-muted);
+    font: inherit;
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    text-align: left;
+    max-width: 100%;
+  }
+
+  .sticky-buy-variant > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sticky-buy-variant .icon {
+    font-size: 15px;
+    flex-shrink: 0;
   }
 
   .sticky-buy-bar .btn {
     flex: 0 0 auto;
   }
 
-  /* Chừa chỗ cho thanh cố định để không che nội dung cuối trang. */
-  .page:has(.sticky-buy-bar) {
-    padding-bottom: calc(var(--spacing-6) + 8px);
+  /* Chừa chỗ cho thanh cố định và đẩy nút BackToTop lên để không chồng nhau. */
+  .container:has(.sticky-buy-bar) {
+    padding-bottom: calc(var(--spacing-6) + 20px);
+  }
+
+  body:has(.sticky-buy-bar.is-visible) .back-to-top {
+    bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
   }
 }
 

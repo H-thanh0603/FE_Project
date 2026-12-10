@@ -47,7 +47,10 @@ export default function ProductDetail() {
   const [restockEmail, setRestockEmail] = useState(user?.email ?? '');
   const [restockError, setRestockError] = useState('');
   const [subscribedSizes, setSubscribedSizes] = useState({});
+  const [showStickyBar, setShowStickyBar] = useState(false);
   const justAddedTimerRef = useRef(null);
+  const detailActionsRef = useRef(null);
+  const sizeSectionRef = useRef(null);
 
   const colorways = product?.colorways ?? [];
   const requestedColor = searchParams.get('color');
@@ -76,6 +79,26 @@ export default function ProductDetail() {
   useEffect(() => {
     if (product) recordView(product.id);
   }, [product, recordView]);
+
+  useEffect(() => {
+    const target = detailActionsRef.current;
+    if (!target || typeof IntersectionObserver === 'undefined') {
+      setShowStickyBar(false);
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setShowStickyBar(!entry.isIntersecting);
+      },
+      { threshold: 0.1 },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [product?.id]);
+
+  const scrollToSizePicker = () => {
+    sizeSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
 
   const handleColorSelect = (colorway) => {
     const nextParams = new URLSearchParams(searchParams);
@@ -252,7 +275,7 @@ export default function ProductDetail() {
               </div>
             )}
 
-            <div className="detail-block">
+            <div className="detail-block" ref={sizeSectionRef}>
               <div className="detail-sizes-header">
                 <div className="shop-card-sizes-label">Chọn kích cỡ</div>
                 <button
@@ -361,7 +384,7 @@ export default function ProductDetail() {
               </div>
             )}
 
-            <div className="detail-actions">
+            <div className="detail-actions" ref={detailActionsRef}>
               <button
                 type="button"
                 className="btn btn--dark"
@@ -409,15 +432,36 @@ export default function ProductDetail() {
         }}
       />
 
-      <div className="sticky-buy-bar" role="region" aria-label="Mua nhanh">
-        <div className="sticky-buy-price">
-          <span>{formatPrice(product.price)}</span>
-          {onSale && <small>{formatPrice(product.oldPrice)}</small>}
+      <div
+        className={`sticky-buy-bar${showStickyBar ? ' is-visible' : ''}`}
+        role="region"
+        aria-label="Mua nhanh"
+        aria-hidden={!showStickyBar}
+      >
+        <div className="sticky-buy-meta">
+          <div className="sticky-buy-price">
+            <span>{formatPrice(product.price)}</span>
+            {onSale && <small>{formatPrice(product.oldPrice)}</small>}
+          </div>
+          <button
+            type="button"
+            className="sticky-buy-variant"
+            tabIndex={showStickyBar ? 0 : -1}
+            onClick={scrollToSizePicker}
+            title="Đổi kích cỡ hoặc phối màu"
+          >
+            <span>
+              Size {size}
+              {activeColorway ? ` · ${activeColorway.name}` : ''}
+            </span>
+            <span className="icon" aria-hidden="true">unfold_more</span>
+          </button>
         </div>
         <button
           type="button"
           className="btn btn--dark"
           disabled={isOutOfStock}
+          tabIndex={showStickyBar ? 0 : -1}
           onClick={handleAddToCart}
         >
           <span className="icon">
