@@ -12,6 +12,7 @@ import originalProducts from '../data/products.json';
 import originalBrands from '../data/brands.json';
 import { COUPONS } from './couponService.js';
 import { INITIAL_REVIEWS } from './reviewService.js';
+import { STORAGE_KEYS } from '../utils/constants.js';
 
 const DB_KEY = 'shoe_store_mock_db';
 const DELAY_MIN = 200;
@@ -127,6 +128,39 @@ async function router(method, path, params, body, headers, db) {
     const p = db.products.find((x) => x.id === id);
     return p ? clone(p) : null;
   };
+
+  if (path === '/api/users' && method === 'GET') {
+    const rawAccounts = getStorage()?.getItem(STORAGE_KEYS.ACCOUNTS);
+    if (!rawAccounts) return json(200, []);
+
+    let accounts;
+    try {
+      accounts = JSON.parse(rawAccounts);
+    } catch {
+      return error(500, 'Không đọc được dữ liệu tài khoản.');
+    }
+
+    if (
+      !Array.isArray(accounts) ||
+      accounts.some((account) =>
+        !account ||
+        typeof account.id !== 'string' ||
+        typeof account.name !== 'string' ||
+        typeof account.email !== 'string' ||
+        typeof account.phone !== 'string'
+      )
+    ) {
+      return error(500, 'Dữ liệu tài khoản không đúng định dạng.');
+    }
+
+    return json(200, accounts.map(({ id, name, email, phone, createdAt }) => ({
+      id,
+      name,
+      email,
+      phone,
+      ...(typeof createdAt === 'string' ? { createdAt } : {}),
+    })));
+  }
 
   /* ─── AUTH ────────────────────────────────────────────────────── */
 

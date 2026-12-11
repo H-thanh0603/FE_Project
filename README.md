@@ -30,7 +30,7 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | Giỏ hàng & Mini Cart Drawer (thêm / sửa / xóa, lưu LocalStorage) | ✅ | Redux `cartSlice`; hook `useCart` giữ nguyên cách gọi cho các component |
 | Hoàn tác xóa sản phẩm khỏi giỏ | ✅ | Toast có nút Hoàn tác trong 5 giây trên trang giỏ hàng và mini cart; khôi phục size, phối màu, số lượng; hết hiệu lực khi tải lại trang, xóa toàn bộ giỏ hoặc đặt hàng |
 | Giao tiếp API & cache danh mục | ✅ | Fetch API qua RTK Query, MSW giả lập HTTP, có trạng thái tải / lỗi / thử lại |
-| API Docs & Tester | ✅ | `/admin/api-docs` gửi GET / POST / PUT / PATCH / DELETE đến các endpoint mock; đăng nhập demo `admin` / `12345` |
+| API Docs & Tester | ✅ | `/admin/api-docs` gửi GET / POST / PUT / PATCH / DELETE đến các endpoint mock; có `GET /api/users` trả hồ sơ tài khoản demo, không gồm thông tin xác thực |
 | Danh sách yêu thích | ✅ | `WishlistContext`, tích hợp nút tim trên thẻ sản phẩm |
 | Sản phẩm đã xem gần đây | ✅ | Lưu tối đa 8 sản phẩm trong LocalStorage; hiển thị ở trang chủ và chi tiết |
 | Tìm kiếm, lọc theo thương hiệu, danh mục, giá, size, màu và khuyến mãi | ✅ | `ProductFilter`, đồng bộ toàn bộ tham số lọc/sắp xếp/trang lên URL query |
@@ -222,7 +222,7 @@ Sau đó mở địa chỉ mà Vite hiển thị trên terminal — thông thư�
 
 Luồng dữ liệu: component → `useCatalog` → cache RTK Query → Fetch API → MSW → router `mockApi.js` → JSON / LocalStorage. `CatalogGate` đợi tải xong trước khi hiển thị ứng dụng và cung cấp nút **Thử lại** khi request lỗi.
 
-Để tự gửi request, mở `http://localhost:5173/admin/api-docs` và đăng nhập demo bằng `admin` / `12345`. Chọn endpoint mẫu hoặc nhập endpoint `/api/...`, chọn method, điền headers/body JSON rồi bấm **Gửi request**. Trang này chỉ là công cụ demo phía frontend; thao tác ghi dữ liệu cập nhật mock database trong LocalStorage, không dùng cho dữ liệu thật.
+Để tự gửi request, mở `http://localhost:5173/admin/api-docs` và đăng nhập demo bằng `admin` / `12345`. Chọn endpoint mẫu hoặc nhập endpoint `/api/...`, chọn method, điền headers/body JSON rồi bấm **Gửi request**. `GET /api/users` trả danh sách hồ sơ tài khoản demo đang lưu trong trình duyệt (id, tên, email, số điện thoại, ngày tạo); không trả password hoặc hash. Trang và API chỉ là công cụ demo phía frontend, không dùng để bảo vệ hay xử lý dữ liệu thật.
 
 ---
 

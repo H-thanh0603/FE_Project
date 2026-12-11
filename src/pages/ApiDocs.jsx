@@ -8,6 +8,7 @@ const PRODUCT_ID = 'kinetic-phantom-velocity';
 const API_EXAMPLES = [
   { label: 'Danh sách sản phẩm', method: 'GET', path: '/api/products' },
   { label: 'Chi tiết sản phẩm', method: 'GET', path: `/api/products/${PRODUCT_ID}` },
+  { label: 'Danh sách tài khoản demo', method: 'GET', path: '/api/users' },
   { label: 'Thương hiệu', method: 'GET', path: '/api/brands' },
   { label: 'Giỏ hàng', method: 'GET', path: '/api/cart' },
   { label: 'Danh sách đơn hàng', method: 'GET', path: '/api/orders' },
