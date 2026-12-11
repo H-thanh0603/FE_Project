@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createServer } from 'vite';
+
+test('nâng cấp mock catalog cũ và khôi phục sản phẩm bị thiếu', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map([
+    ['shoe_store_mock_db', JSON.stringify({
+      products: [{
+        id: 'nike-air-zoom-pegasus-41',
+        image: '/images/shoes/nike-air-zoom-pegasus-41.jpg',
+      }, {
+        id: 'adidas-ultraboost-light',
+        image: 'images/shoes/ultraboost-light-shoes.webp',
+      }],
+    })],
+  ]);
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const oldImageResponse = await request({
+      method: 'GET',
+      url: '/api/products/nike-air-zoom-pegasus-41',
+    });
+    assert.equal(oldImageResponse.status, 200);
+    assert.equal(oldImageResponse.data.image, '/images/shoes/nike-air-zoom-pegasus-41.avif');
+
+    const relativeImageResponse = await request({
+      method: 'GET',
+      url: '/api/products/adidas-ultraboost-light',
+    });
+    assert.equal(relativeImageResponse.status, 200);
+    assert.equal(relativeImageResponse.data.image, '/images/shoes/ultraboost-light-shoes.webp');
+
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify({ products: [] }));
+    const missingProductResponse = await request({
+      method: 'GET',
+      url: '/api/products/nike-air-zoom-pegasus-41',
+    });
+    assert.equal(missingProductResponse.status, 200);
+    assert.equal(missingProductResponse.data.name, 'Nike Air Zoom Pegasus 41');
+
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify({
+      catalogVersion: 2,
+      products: [{
+        id: 'nike-air-zoom-pegasus-41',
+        image: '/images/shoes/nike-air-zoom-pegasus-41.avif',
+      }],
+    }));
+    const dunkResponse = await request({
+      method: 'GET',
+      url: '/api/products/nike-dunk-low-retro',
+    });
+    assert.equal(dunkResponse.status, 200);
+    assert.equal(dunkResponse.data.name, 'Nike Dunk Low Retro');
+    assert.equal(dunkResponse.data.image, '/images/shoes/nike-dunk-low-retro.avif');
+
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify({
+      catalogVersion: 5,
+      sourceProductIds: ['nike-air-zoom-pegasus-41'],
+      products: [{
+        id: 'nike-air-zoom-pegasus-41',
+        image: '/images/shoes/nike-air-zoom-pegasus-41.avif',
+      }],
+    }));
+    const dynamicallyAddedProductResponse = await request({
+      method: 'GET',
+      url: '/api/products/nike-dunk-low-retro',
+    });
+    assert.equal(dynamicallyAddedProductResponse.status, 200);
+    assert.equal(dynamicallyAddedProductResponse.data.name, 'Nike Dunk Low Retro');
+
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify({
+      catalogVersion: 5,
+      sourceProductIds: ['nike-dunk-low-retro'],
+      products: [],
+    }));
+    const deletedProductResponse = await request({
+      method: 'GET',
+      url: '/api/products/nike-dunk-low-retro',
+    });
+    assert.equal(deletedProductResponse.status, 404);
+
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify({
+      catalogVersion: 5,
+      sourceProductIds: ['nike-lebron-witness-8'],
+      sourceProductImages: { 'nike-lebron-witness-8': '' },
+      products: [{ id: 'nike-lebron-witness-8', image: '' }],
+    }));
+    const updatedSourceImageResponse = await request({
+      method: 'GET',
+      url: '/api/products/nike-lebron-witness-8',
+    });
+    assert.equal(updatedSourceImageResponse.status, 200);
+    assert.equal(
+      updatedSourceImageResponse.data.image,
+      '/images/shoes/nike-lebron-witness-8.avif',
+    );
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});

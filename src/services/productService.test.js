@@ -41,6 +41,28 @@ test('gọi GET qua Fetch và dùng cache khi nhiều component cùng lấy danh
   second.unsubscribe();
 });
 
+test('làm mới cache sản phẩm khi endpoint Products bị invalidate', async (t) => {
+  let currentProducts = products;
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls += 1;
+    return Response.json(currentProducts);
+  });
+
+  const store = makeStore(t);
+  const subscription = store.dispatch(catalogApi.endpoints.getProducts.initiate());
+  await subscription.unwrap();
+
+  currentProducts = [{ ...products[0], image: '/images/shoes/updated.webp' }];
+  store.dispatch(catalogApi.util.invalidateTags(['Products']));
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  const cachedProducts = catalogApi.endpoints.getProducts.select()(store.getState()).data;
+  assert.equal(calls, 2);
+  assert.equal(cachedProducts[0].image, '/images/shoes/updated.webp');
+  subscription.unsubscribe();
+});
+
 test('HTTP lỗi và lỗi mạng được đưa vào trạng thái lỗi; thử lại thành công', async (t) => {
   let attempt = 0;
   t.mock.method(globalThis, 'fetch', async () => {

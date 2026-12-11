@@ -14,7 +14,8 @@ import { COUPONS } from './couponService.js';
 import { INITIAL_REVIEWS } from './reviewService.js';
 import { STORAGE_KEYS } from '../utils/constants.js';
 
-const DB_KEY = 'shoe_store_mock_db';
+const DB_KEY = STORAGE_KEYS.MOCK_DB;
+const CATALOG_VERSION = 5;
 const DELAY_MIN = 200;
 const DELAY_MAX = 600;
 let mockOrderSeq = 0;
@@ -35,7 +36,12 @@ function getDb() {
 
 function initDb() {
   const db = {
+    catalogVersion: CATALOG_VERSION,
     products: originalProducts,
+    sourceProductIds: originalProducts.map((product) => product.id),
+    sourceProductImages: Object.fromEntries(
+      originalProducts.map((product) => [product.id, normalizeImagePath(product.image)]),
+    ),
     brands: originalBrands,
     cart: { items: [] },
     orders: [],
@@ -63,6 +69,102 @@ function loadDb() {
   const existing = getDb();
   if (!existing) return initDb();
   let migrated = false;
+  if (existing.catalogVersion !== CATALOG_VERSION) {
+    const products = Array.isArray(existing.products) ? existing.products : [];
+    const productsById = new Map(
+      products
+        .filter((product) => product && typeof product.id === 'string')
+        .map((product) => [product.id, product]),
+    );
+
+    for (const sourceProduct of originalProducts) {
+      const storedProduct = productsById.get(sourceProduct.id);
+      const sourceImage = normalizeImagePath(sourceProduct.image);
+      if (!storedProduct) {
+        const restoredProduct = clone(sourceProduct);
+        restoredProduct.image = sourceImage;
+        products.push(restoredProduct);
+        productsById.set(restoredProduct.id, restoredProduct);
+        continue;
+      }
+
+      const previousJpgPath = sourceImage?.replace(/\.avif$/i, '.jpg');
+      const legacyImagePaths = new Set([
+        sourceProduct.image,
+        sourceImage?.replace(/^\//, ''),
+        previousJpgPath,
+        previousJpgPath?.replace(/^\//, ''),
+      ]);
+      if (
+        sourceImage &&
+        (!storedProduct.image ||
+          (storedProduct.image !== sourceImage && legacyImagePaths.has(storedProduct.image)))
+      ) {
+        storedProduct.image = sourceImage;
+      }
+    }
+
+    existing.products = products;
+    existing.catalogVersion = CATALOG_VERSION;
+    existing.sourceProductIds = originalProducts.map((product) => product.id);
+    existing.sourceProductImages = Object.fromEntries(
+      originalProducts.map((product) => [product.id, normalizeImagePath(product.image)]),
+    );
+    migrated = true;
+  }
+  if (!Array.isArray(existing.sourceProductIds)) {
+    existing.sourceProductIds = originalProducts.map((product) => product.id);
+    migrated = true;
+  } else {
+    const sourceProductIds = new Set(
+      existing.sourceProductIds.filter((id) => typeof id === 'string'),
+    );
+    const storedProducts = Array.isArray(existing.products) ? existing.products : [];
+    const storedProductsById = new Map(
+      storedProducts
+        .filter((product) => product && typeof product.id === 'string')
+        .map((product) => [product.id, product]),
+    );
+    const sourceProductImages = (
+      existing.sourceProductImages &&
+      typeof existing.sourceProductImages === 'object' &&
+      !Array.isArray(existing.sourceProductImages)
+    ) ? { ...existing.sourceProductImages } : {};
+    for (const sourceProduct of originalProducts) {
+      const sourceImage = normalizeImagePath(sourceProduct.image);
+      const storedProduct = storedProductsById.get(sourceProduct.id);
+      if (!sourceProductIds.has(sourceProduct.id)) {
+        sourceProductIds.add(sourceProduct.id);
+        if (!storedProduct) {
+          const newProduct = clone(sourceProduct);
+          newProduct.image = sourceImage;
+          storedProducts.push(newProduct);
+          storedProductsById.set(newProduct.id, newProduct);
+        }
+        sourceProductImages[sourceProduct.id] = sourceImage;
+        migrated = true;
+        continue;
+      }
+
+      const previousSourceImage = sourceProductImages[sourceProduct.id];
+      if (sourceImage !== previousSourceImage) {
+        if (storedProduct && (!storedProduct.image || storedProduct.image === previousSourceImage)) {
+          storedProduct.image = sourceImage;
+        }
+        sourceProductImages[sourceProduct.id] = sourceImage;
+        migrated = true;
+      } else if (!Object.hasOwn(sourceProductImages, sourceProduct.id)) {
+        if (storedProduct && !storedProduct.image && sourceImage) {
+          storedProduct.image = sourceImage;
+        }
+        sourceProductImages[sourceProduct.id] = sourceImage;
+        migrated = true;
+      }
+    }
+    existing.products = storedProducts;
+    existing.sourceProductIds = [...sourceProductIds];
+    existing.sourceProductImages = sourceProductImages;
+  }
   if (!Array.isArray(existing.coupons) || !existing.coupons.some((c) => c.label && typeof c.value === 'number')) {
     existing.coupons = clone(COUPONS);
     migrated = true;
@@ -87,6 +189,18 @@ function saveDb(db) {
 
 function clone(obj) {
   return JSON.parse(JSON.stringify(obj));
+}
+
+function normalizeImagePath(image) {
+  if (
+    typeof image !== 'string' ||
+    !image ||
+    image.startsWith('/') ||
+    /^[a-z][a-z\d+.-]*:/i.test(image)
+  ) {
+    return image;
+  }
+  return `/${image}`;
 }
 
 /* ─── Delay ngẫu nhiên ──────────────────────────────────────────── */

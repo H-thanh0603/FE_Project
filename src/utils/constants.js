@@ -1,5 +1,6 @@
 // Khóa localStorage dùng chung toàn ứng dụng
 export const STORAGE_KEYS = {
+  MOCK_DB: 'shoe_store_mock_db',
   CART: 'shoe_store_cart',
   WISHLIST: 'shoe_store_wishlist',
   ORDERS: 'shoe_store_orders',

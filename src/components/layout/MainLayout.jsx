@@ -14,6 +14,7 @@ import { useCart } from '../../context/CartContext';
 /** Bố cục chung: Navbar phía trên, nội dung trang ở giữa, Footer phía dưới. */
 export default function MainLayout() {
   const location = useLocation();
+  const isApiDocsPage = location.pathname === '/admin/api-docs';
   const { user } = useAuth();
   const { isDrawerOpen, closeDrawer } = useCart();
 
@@ -27,7 +28,7 @@ export default function MainLayout() {
         Chuyển đến nội dung chính
       </a>
       <ScrollToTop />
-      <Navbar />
+      {!isApiDocsPage && <Navbar />}
       <main id="main-content" className="container main-content" tabIndex={-1}>
         <ErrorBoundary resetKey={location.pathname}>
           <Suspense fallback={<Loading message="Đang tải trang..." fullPage />}>
@@ -35,7 +36,7 @@ export default function MainLayout() {
           </Suspense>
         </ErrorBoundary>
       </main>
-      <Footer />
+      {!isApiDocsPage && <Footer />}
       {(!user || !isDrawerOpen) && <ToastStack />}
       {user && <MiniCartDrawer />}
       <BackToTop />

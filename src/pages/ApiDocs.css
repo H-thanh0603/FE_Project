@@ -13,11 +13,49 @@
 
 .api-docs-login,
 .api-docs-request,
-.api-docs-response {
+.api-docs-response,
+.api-docs-image-upload {
   padding: var(--spacing-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-surface);
+}
+
+.api-docs-image-upload {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-3);
+}
+
+.api-docs-image-upload h2 {
+  margin: 0 0 var(--spacing-1);
+  font-size: 1.1rem;
+}
+
+.api-docs-image-form {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(240px, 1.5fr) auto;
+  align-items: end;
+  gap: var(--spacing-2);
+}
+
+.api-docs-image-form > label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-1);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.api-docs-image-form > .form-error,
+.api-docs-upload-success {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.api-docs-upload-success {
+  color: #267343;
+  font-weight: 600;
 }
 
 .api-docs-login {
@@ -107,6 +145,10 @@
   }
 
   .api-docs-editors {
+    grid-template-columns: 1fr;
+  }
+
+  .api-docs-image-form {
     grid-template-columns: 1fr;
   }
 }
