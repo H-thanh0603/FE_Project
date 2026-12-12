@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  DEMO_ACCOUNT,
   changePassword,
-  ensureDemoAccount,
   login,
   register,
+  removeLegacyDemoAccount,
 } from './authService.js';
+import { hashPassword } from './authCrypto.js';
 
 function createMemoryStorage() {
   const map = new Map();
@@ -18,33 +18,50 @@ function createMemoryStorage() {
   };
 }
 
-test('tự seed tài khoản demo trên trình duyệt sạch và giữ mật khẩu sau khi đổi', async () => {
+test('không seed lại tài khoản demo cũ và vẫn hỗ trợ đăng nhập, đổi mật khẩu tài khoản đã đăng ký', async () => {
   globalThis.localStorage = createMemoryStorage();
   globalThis.sessionStorage = createMemoryStorage();
+  const accountAuth = await hashPassword('initialPass123');
+  globalThis.localStorage.setItem('shoe_store_accounts', JSON.stringify([
+    {
+      id: 'user-demo-1',
+      name: 'Tài khoản cũ',
+      email: 'user@example.com',
+      phone: '',
+      auth: await hashPassword('123456'),
+    },
+    {
+      id: 'user-registered-1',
+      name: 'Nguyễn Thị B',
+      email: 'new@example.com',
+      phone: '0987654321',
+      auth: accountAuth,
+    },
+  ]));
 
-  const firstLogin = await login({
-    email: DEMO_ACCOUNT.email,
-    password: DEMO_ACCOUNT.password,
+  const accounts = removeLegacyDemoAccount();
+  assert.deepEqual(accounts.map((account) => account.id), ['user-registered-1']);
+  const oldDemoLogin = await login({
+    email: 'user@example.com',
+    password: '123456',
   });
-  assert.equal(firstLogin.ok, true);
-  assert.equal(firstLogin.user.email, DEMO_ACCOUNT.email);
+  assert.equal(oldDemoLogin.ok, false);
 
   const changed = await changePassword({
-    email: DEMO_ACCOUNT.email,
-    currentPassword: DEMO_ACCOUNT.password,
+    email: 'new@example.com',
+    currentPassword: 'initialPass123',
     newPassword: 'newpassword123',
   });
   assert.equal(changed.ok, true);
 
-  await ensureDemoAccount();
   const oldPassLogin = await login({
-    email: DEMO_ACCOUNT.email,
-    password: DEMO_ACCOUNT.password,
+    email: 'new@example.com',
+    password: 'initialPass123',
   });
   assert.equal(oldPassLogin.ok, false);
 
   const newPassLogin = await login({
-    email: DEMO_ACCOUNT.email,
+    email: 'new@example.com',
     password: 'newpassword123',
   });
   assert.equal(newPassLogin.ok, true);

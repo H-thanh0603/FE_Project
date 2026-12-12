@@ -50,16 +50,7 @@ function initDb() {
     reviewsSeeded: true,
     notifications: [],
     coupons: clone(COUPONS),
-    users: [
-      {
-        id: 'user-1',
-        email: 'user@example.com',
-        password: '123456',
-        name: 'Nguyễn Văn A',
-        phone: '0912345678',
-        role: 'customer',
-      },
-    ],
+    users: [],
     authTokens: {},
   };
   getStorage()?.setItem(DB_KEY, JSON.stringify(db));
@@ -178,6 +169,19 @@ function loadDb() {
       ...clone(INITIAL_REVIEWS).filter((r) => !existingIds.has(r.id)),
     ];
     existing.reviewsSeeded = true;
+    migrated = true;
+  }
+  const users = Array.isArray(existing.users) ? existing.users : [];
+  const legacyDemoUser = users.find((user) =>
+    user.id === 'user-1' &&
+    user.email?.toLowerCase() === 'user@example.com' &&
+    user.password === '123456'
+  );
+  if (legacyDemoUser) {
+    existing.users = users.filter((user) => user !== legacyDemoUser);
+    for (const [token, ownerId] of Object.entries(existing.authTokens || {})) {
+      if (ownerId === legacyDemoUser.id) delete existing.authTokens[token];
+    }
     migrated = true;
   }
   if (migrated) saveDb(existing);

@@ -13,14 +13,6 @@ import { hashPassword, verifyPassword } from './authCrypto.js';
 import { STORAGE_KEYS } from '../utils/constants.js';
 import { getApiBaseUrl } from './apiConfig.js';
 
-export const DEMO_ACCOUNT = {
-  id: 'user-demo-1',
-  name: 'Nguyễn Văn A',
-  email: 'user@example.com',
-  phone: '0912345678',
-  password: '123456',
-};
-
 /* ─── Helpers ──────────────────────────────────────────────────── */
 
 function getLocalStorage() {
@@ -108,41 +100,13 @@ function saveAccounts(list) {
   getLocalStorage()?.setItem(ACCOUNTS_KEY, JSON.stringify(list));
 }
 
-let seedPromise = null;
-
-/**
- * Đảm bảo luôn có sẵn 1 tài khoản demo (khớp mockApi.js) trên trình duyệt sạch.
- */
-export async function ensureDemoAccount() {
+export function removeLegacyDemoAccount() {
   const accounts = loadAccounts();
-  if (accounts.some((a) => a.email.toLowerCase() === DEMO_ACCOUNT.email)) {
-    return accounts;
+  const remainingAccounts = accounts.filter((account) => account.id !== 'user-demo-1');
+  if (remainingAccounts.length !== accounts.length) {
+    saveAccounts(remainingAccounts);
   }
-  if (!seedPromise) {
-    seedPromise = (async () => {
-      const current = loadAccounts();
-      if (current.some((a) => a.email.toLowerCase() === DEMO_ACCOUNT.email)) {
-        return current;
-      }
-      const auth = await hashPassword(DEMO_ACCOUNT.password);
-      const next = [
-        {
-          id: DEMO_ACCOUNT.id,
-          name: DEMO_ACCOUNT.name,
-          email: DEMO_ACCOUNT.email,
-          phone: DEMO_ACCOUNT.phone,
-          auth,
-          createdAt: '2026-01-01T00:00:00.000Z',
-        },
-        ...current,
-      ];
-      saveAccounts(next);
-      return next;
-    })().finally(() => {
-      seedPromise = null;
-    });
-  }
-  return seedPromise;
+  return remainingAccounts;
 }
 
 /* ─── Login / Register ─────────────────────────────────────────── */
@@ -153,7 +117,7 @@ export async function ensureDemoAccount() {
  */
 export async function login({ email, password, remember = true }) {
   const normalized = email.trim().toLowerCase();
-  const accounts = await ensureDemoAccount();
+  const accounts = loadAccounts();
 
   if (!password) {
     return { ok: false, error: 'Vui lòng nhập mật khẩu.' };
