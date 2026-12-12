@@ -227,7 +227,6 @@ export async function register({ name, email, phone, password }) {
     email: account.email,
     phone: account.phone,
   };
-  createToken(user, true); // mặc định ghi nhớ khi mới đăng ký
   return { ok: true, user };
 }
 

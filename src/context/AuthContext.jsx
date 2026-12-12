@@ -89,12 +89,7 @@ export function AuthProvider({ children }) {
   }, []);
 
   const register = useCallback(async ({ name, email, phone, password }) => {
-    const result = await authRegister({ name, email, phone, password });
-    if (result.ok) {
-      setUser(result.user);
-      setStatus('authenticated');
-    }
-    return result;
+    return authRegister({ name, email, phone, password });
   }, []);
 
   const changePassword = useCallback(async ({ email, currentPassword, newPassword }) => {

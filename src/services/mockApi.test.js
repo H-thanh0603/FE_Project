@@ -185,3 +185,66 @@ test('fake API đăng ký tài khoản với email chuẩn hóa, chống trùng 
     }
   }
 });
+
+test('DELETE user xóa tài khoản, bản ghi mock và token liên quan', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map([[
+    'shoe_store_accounts',
+    JSON.stringify([{
+      id: 'user-demo-1',
+      name: 'Nguyễn Văn A',
+      email: 'user@example.com',
+      phone: '0912345678',
+      auth: { hash: 'hash', salt: 'salt' },
+    }]),
+  ]]);
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    await request({ method: 'GET', url: '/api/users' });
+
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    db.authTokens['demo-session-token'] = 'user-1';
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(db));
+
+    const deleted = await request({
+      method: 'DELETE',
+      url: '/api/users/user-demo-1',
+    });
+    assert.equal(deleted.status, 200);
+    assert.deepEqual(deleted.data, { deleted: true, id: 'user-demo-1' });
+
+    const users = await request({ method: 'GET', url: '/api/users' });
+    assert.deepEqual(users.data, []);
+
+    const updatedDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    assert.equal(updatedDb.users.some((user) => user.email === 'user@example.com'), false);
+    assert.equal('demo-session-token' in updatedDb.authTokens, false);
+
+    const missing = await request({
+      method: 'DELETE',
+      url: '/api/users/user-demo-1',
+    });
+    assert.equal(missing.status, 404);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});

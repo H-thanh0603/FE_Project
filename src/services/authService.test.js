@@ -99,6 +99,8 @@ test('đăng ký gửi request fake API rồi lưu tài khoản tương thích v
     assert.equal(account.email, result.user.email);
     assert.ok(account.auth.hash);
     assert.equal('password' in account, false);
+    assert.equal(globalThis.localStorage.getItem('shoe_store_session'), null);
+    assert.equal(globalThis.sessionStorage.getItem('shoe_store_session'), null);
   } finally {
     if (previousLocalStorage) Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
     else delete globalThis.localStorage;

@@ -86,7 +86,10 @@ export default function Register() {
         return;
       }
 
-      navigate(redirectTo, { replace: true });
+      const loginUrl = rawNext
+        ? `/login?next=${encodeURIComponent(redirectTo)}`
+        : '/login';
+      navigate(loginUrl, { replace: true });
     } catch {
       setFormError('Có lỗi xảy ra, vui lòng thử lại.');
     } finally {

@@ -277,6 +277,66 @@ async function router(method, path, params, body, headers, db) {
     })));
   }
 
+  const userMatch = path.match(/^\/api\/users\/([^/]+)$/);
+  if (userMatch && method === 'DELETE') {
+    let userId;
+    try {
+      userId = decodeURIComponent(userMatch[1]);
+    } catch {
+      return error(400, 'ID người dùng không hợp lệ.');
+    }
+
+    let accounts;
+    try {
+      accounts = JSON.parse(getStorage()?.getItem(STORAGE_KEYS.ACCOUNTS) || '[]');
+    } catch {
+      return error(500, 'Không đọc được dữ liệu tài khoản.');
+    }
+
+    if (
+      !Array.isArray(accounts) ||
+      accounts.some((account) =>
+        !account ||
+        typeof account.id !== 'string' ||
+        typeof account.name !== 'string' ||
+        typeof account.email !== 'string' ||
+        typeof account.phone !== 'string'
+      )
+    ) {
+      return error(500, 'Dữ liệu tài khoản không đúng định dạng.');
+    }
+
+    const account = accounts.find((item) => item.id === userId);
+    const normalizedEmail = account?.email.toLowerCase();
+    const dbUsers = Array.isArray(db.users) ? db.users : [];
+    const matchingDbUsers = dbUsers.filter((user) =>
+      user.id === userId ||
+      (normalizedEmail && user.email.toLowerCase() === normalizedEmail)
+    );
+    if (!account && matchingDbUsers.length === 0) {
+      return error(404, 'Không tìm thấy người dùng.');
+    }
+
+    const deletedEmails = new Set([
+      normalizedEmail,
+      ...matchingDbUsers.map((user) => user.email.toLowerCase()),
+    ].filter(Boolean));
+    const deletedIds = new Set(matchingDbUsers.map((user) => user.id));
+    db.users = dbUsers.filter((user) => !deletedIds.has(user.id));
+    for (const [token, ownerId] of Object.entries(db.authTokens || {})) {
+      if (deletedIds.has(ownerId)) delete db.authTokens[token];
+    }
+
+    getStorage()?.setItem(
+      STORAGE_KEYS.ACCOUNTS,
+      JSON.stringify(accounts.filter((item) =>
+        item.id !== userId && !deletedEmails.has(item.email.toLowerCase())
+      )),
+    );
+    saveDb(db);
+    return json(200, { deleted: true, id: userId });
+  }
+
   /* ─── AUTH ────────────────────────────────────────────────────── */
 
   if (path === '/api/auth/login' && method === 'POST') {
