@@ -12,6 +12,7 @@ import originalProducts from '../data/products.json';
 import originalBrands from '../data/brands.json';
 import { COUPONS } from './couponService.js';
 import { INITIAL_REVIEWS } from './reviewService.js';
+import { hashPassword, verifyPassword } from './authCrypto.js';
 import { STORAGE_KEYS } from '../utils/constants.js';
 
 const DB_KEY = STORAGE_KEYS.MOCK_DB;
@@ -280,8 +281,12 @@ async function router(method, path, params, body, headers, db) {
 
   if (path === '/api/auth/login' && method === 'POST') {
     const { email, password } = body || {};
-    const user = db.users.find((u) => u.email === email && u.password === password);
-    if (!user) return error(401, 'Email hoặc mật khẩu không đúng.');
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const user = db.users.find((u) => u.email.toLowerCase() === normalizedEmail);
+    const validPassword = user?.auth
+      ? await verifyPassword(password, user.auth)
+      : user?.password === password;
+    if (!user || !validPassword) return error(401, 'Email hoặc mật khẩu không đúng.');
     const token = 'mock-token-' + user.id + '-' + Date.now();
     db.authTokens[token] = user.id;
     saveDb(db);
@@ -292,20 +297,38 @@ async function router(method, path, params, body, headers, db) {
   }
 
   if (path === '/api/auth/register' && method === 'POST') {
-    const { email, password, name } = body || {};
-    if (!email || !password) return error(422, 'Email và mật khẩu là bắt buộc.');
-    if (db.users.find((u) => u.email === email)) return error(409, 'Email đã được đăng ký.');
+    const { email, password, name, phone } = body || {};
+    if (
+      typeof email !== 'string' ||
+      !email.trim() ||
+      typeof password !== 'string' ||
+      !password ||
+      typeof name !== 'string' ||
+      !name.trim()
+    ) {
+      return error(422, 'Họ tên, email và mật khẩu là bắt buộc.');
+    }
+    const normalizedEmail = email.trim().toLowerCase();
+    if (db.users.find((u) => u.email.toLowerCase() === normalizedEmail)) {
+      return error(409, 'Email đã được đăng ký.');
+    }
+    const auth = await hashPassword(password);
     const user = {
       id: 'user-' + Date.now(),
-      email,
-      password,
-      name: name || '',
-      phone: '',
+      email: normalizedEmail,
+      auth,
+      name: name.trim(),
+      phone: typeof phone === 'string' ? phone.trim() : '',
       role: 'customer',
     };
     db.users.push(user);
     saveDb(db);
-    return json(201, { id: user.id, email: user.email, name: user.name });
+    return json(201, {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      phone: user.phone,
+    });
   }
 
   if (path === '/api/auth/me' && method === 'GET') {

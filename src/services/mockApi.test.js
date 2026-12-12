@@ -118,3 +118,70 @@ test('nâng cấp mock catalog cũ và khôi phục sản phẩm bị thiếu', 
     }
   }
 });
+
+test('fake API đăng ký tài khoản với email chuẩn hóa, chống trùng và chỉ lưu password dạng hash', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const registered = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: {
+        name: 'Nguyễn Thị B',
+        email: ' New@Example.com ',
+        phone: '0987654321',
+        password: 'password123',
+      },
+    });
+
+    assert.equal(registered.status, 201);
+    assert.equal(registered.data.email, 'new@example.com');
+    assert.equal(registered.data.phone, '0987654321');
+
+    const duplicate = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: {
+        name: 'Nguyễn Thị B',
+        email: 'NEW@example.com',
+        password: 'password123',
+      },
+    });
+    assert.equal(duplicate.status, 409);
+
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    const savedUser = db.users.find((user) => user.id === registered.data.id);
+    assert.ok(savedUser.auth.hash);
+    assert.equal('password' in savedUser, false);
+
+    const login = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'NEW@example.com', password: 'password123' },
+    });
+    assert.equal(login.status, 200);
+    assert.equal(login.data.user.id, registered.data.id);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
