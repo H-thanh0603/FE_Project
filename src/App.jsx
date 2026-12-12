@@ -29,7 +29,7 @@ export default function App() {
     <Routes>
       <Route element={<MainLayout />}>
         <Route index element={<Home />} />
-        <Route path="admin/api-docs" element={<ApiDocs />} />
+        <Route path="dev/api-docs" element={<ApiDocs />} />
         <Route path="products" element={<Products />} />
         <Route path="products/:id" element={<ProductDetail />} />
         <Route path="wishlist" element={<Wishlist />} />

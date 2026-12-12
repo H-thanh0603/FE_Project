@@ -2,7 +2,7 @@
 
 Website thương mại điện tử bán giày xây dựng bằng **React + Vite**, tập trung vào **Frontend** (thiết kế Kinetic). Dự án đã hoàn thiện đầy đủ luồng mua sắm phía client: tìm kiếm/lọc sản phẩm, xem chi tiết & tồn kho theo size, giỏ hàng + mini cart drawer, mã giảm giá, thanh toán & quản lý đơn hàng mô phỏng, tài khoản & phân quyền route.
 
-> **Về mô phỏng backend:** Frontend gọi **Fetch API qua RTK Query** đến `/api/products` và `/api/brands`; **MSW** chặn request và trả dữ liệu JSON ngay trong trình duyệt, không cần backend riêng. Trang thử API tại `/admin/api-docs` hỗ trợ gửi request đến các endpoint mock hiện có. **Redux Toolkit** quản lý giỏ hàng, coupon và mini cart drawer; giỏ hàng, danh sách yêu thích và lịch sử đơn hàng được lưu bằng **LocalStorage**. Chức năng đặt hàng và đăng nhập vẫn mô phỏng, không có thanh toán hay xác thực thực tế. Mật khẩu được băm bằng **PBKDF2 (Web Crypto)** trong trình duyệt; đây không thay thế backend thật.
+> **Về mô phỏng backend:** Frontend gọi **Fetch API qua RTK Query** đến `/api/products` và `/api/brands`; **MSW** chặn request và trả dữ liệu JSON ngay trong trình duyệt, không cần backend riêng. Trang thử API tại `/dev/api-docs` hỗ trợ gửi request đến các endpoint mock hiện có. **Redux Toolkit** quản lý giỏ hàng, coupon và mini cart drawer; giỏ hàng, danh sách yêu thích và lịch sử đơn hàng được lưu bằng **LocalStorage**. Chức năng đặt hàng và đăng nhập vẫn mô phỏng, không có thanh toán hay xác thực thực tế. Mật khẩu được băm bằng **PBKDF2 (Web Crypto)** trong trình duyệt; đây không thay thế backend thật.
 
 ---
 
@@ -30,7 +30,7 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | Giỏ hàng & Mini Cart Drawer (thêm / sửa / xóa, lưu LocalStorage) | ✅ | Redux `cartSlice`; hook `useCart` giữ nguyên cách gọi cho các component |
 | Hoàn tác xóa sản phẩm khỏi giỏ | ✅ | Toast có nút Hoàn tác trong 5 giây trên trang giỏ hàng và mini cart; khôi phục size, phối màu, số lượng; hết hiệu lực khi tải lại trang, xóa toàn bộ giỏ hoặc đặt hàng |
 | Giao tiếp API & cache danh mục | ✅ | Fetch API qua RTK Query, MSW giả lập HTTP, có trạng thái tải / lỗi / thử lại |
-| API Docs & Tester | ✅ | `/admin/api-docs` gửi GET / POST / PUT / PATCH / DELETE đến các endpoint mock, có `GET /api/users` và upload ảnh demo lưu LocalStorage |
+| API Docs & Tester | ✅ | `/dev/api-docs` gửi GET / POST / PUT / PATCH / DELETE đến các endpoint mock, có `GET /api/users` |
 | Danh sách yêu thích | ✅ | `WishlistContext`, tích hợp nút tim trên thẻ sản phẩm |
 | Sản phẩm đã xem gần đây | ✅ | Lưu tối đa 8 sản phẩm trong LocalStorage; hiển thị ở trang chủ và chi tiết |
 | Tìm kiếm, lọc theo thương hiệu, danh mục, giá, size, màu và khuyến mãi | ✅ | `ProductFilter`, đồng bộ toàn bộ tham số lọc/sắp xếp/trang lên URL query |
@@ -224,7 +224,7 @@ Luồng dữ liệu: component → `useCatalog` → cache RTK Query → Fetch AP
 
 Thêm sản phẩm mới hoặc đổi đường dẫn ảnh trong `src/data/products.json` sẽ tự đồng bộ vào mock database LocalStorage khi API được gọi; không cần sửa `mockApi.js` hay tăng phiên bản catalog cho từng thay đổi. Ảnh đã PATCH trực tiếp qua API vẫn được giữ lại nếu khác với giá trị nguồn. Sản phẩm đã xóa qua API không tự được thêm lại.
 
-Để tự gửi request, mở `http://localhost:5173/admin/api-docs` và đăng nhập demo bằng `admin` / `12345`. Chọn endpoint mẫu hoặc nhập endpoint `/api/...`, chọn method, điền headers/body JSON rồi bấm **Gửi request**. Khi API Docs ghi thành công vào `/api/products`, cache RTK Query được làm mới; các tab sản phẩm đang mở cũng tự nhận dữ liệu mới. `GET /api/users` trả danh sách hồ sơ tài khoản demo đang lưu trong trình duyệt (id, tên, email, số điện thoại, ngày tạo); không trả password hoặc hash. Mục **Upload ảnh sản phẩm** lưu ảnh tối đa 1 MB dưới dạng Data URL trong LocalStorage của trình duyệt hiện tại; ảnh không được gửi lên server hoặc chia sẻ sang thiết bị khác. Trang và API chỉ là công cụ demo phía frontend, không dùng để bảo vệ hay xử lý dữ liệu thật.
+Để tự gửi request, mở `http://localhost:5173/dev/api-docs` và đăng nhập demo bằng `admin` / `12345`. Chọn endpoint mẫu hoặc nhập endpoint `/api/...`, chọn method, điền headers/body JSON rồi bấm **Gửi request**. Khi API Docs ghi thành công vào `/api/products`, cache RTK Query được làm mới; các tab sản phẩm đang mở cũng tự nhận dữ liệu mới. `GET /api/users` trả danh sách hồ sơ tài khoản demo đang lưu trong trình duyệt (id, tên, email, số điện thoại, ngày tạo); không trả password hoặc hash. Trang và API chỉ là công cụ demo phía frontend, không dùng để bảo vệ hay xử lý dữ liệu thật.
 
 ---
 

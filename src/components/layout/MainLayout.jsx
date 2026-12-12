@@ -14,7 +14,7 @@ import { useCart } from '../../context/CartContext';
 /** Bố cục chung: Navbar phía trên, nội dung trang ở giữa, Footer phía dưới. */
 export default function MainLayout() {
   const location = useLocation();
-  const isApiDocsPage = location.pathname === '/admin/api-docs';
+  const isApiDocsPage = location.pathname === '/dev/api-docs';
   const { user } = useAuth();
   const { isDrawerOpen, closeDrawer } = useCart();
 

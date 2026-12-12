@@ -6,7 +6,6 @@ import './ApiDocs.css';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const PRODUCT_ID = 'kinetic-phantom-velocity';
-const MAX_IMAGE_FILE_SIZE = 1024 * 1024;
 
 const API_EXAMPLES = [
   { label: 'Danh sách sản phẩm', method: 'GET', path: '/api/products' },
@@ -66,23 +65,6 @@ function createRequestForm() {
   };
 }
 
-function readFileAsDataUrl(file) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.addEventListener('load', () => {
-      if (typeof reader.result === 'string') {
-        resolve(reader.result);
-      } else {
-        reject(new Error('Không đọc được nội dung ảnh.'));
-      }
-    }, { once: true });
-    reader.addEventListener('error', () => {
-      reject(reader.error || new Error('Không đọc được nội dung ảnh.'));
-    }, { once: true });
-    reader.readAsDataURL(file);
-  });
-}
-
 async function readResponse(result, startedAt) {
   const rawBody = await result.text();
   let data = rawBody;
@@ -113,12 +95,6 @@ export default function ApiDocs() {
   const [response, setResponse] = useState(null);
   const [requestError, setRequestError] = useState('');
   const [isSending, setIsSending] = useState(false);
-  const [imageProductId, setImageProductId] = useState('nike-air-zoom-pegasus-41');
-  const [imageFile, setImageFile] = useState(null);
-  const [imageUploadError, setImageUploadError] = useState('');
-  const [imageUploadSuccess, setImageUploadSuccess] = useState(false);
-  const [uploadedProductId, setUploadedProductId] = useState('');
-  const [isUploadingImage, setIsUploadingImage] = useState(false);
 
   const handleLogin = (event) => {
     event.preventDefault();
@@ -141,57 +117,6 @@ export default function ApiDocs() {
     }));
     setResponse(null);
     setRequestError('');
-  };
-
-  const uploadProductImage = async (event) => {
-    event.preventDefault();
-    setImageUploadError('');
-    setImageUploadSuccess(false);
-    setUploadedProductId('');
-    setResponse(null);
-
-    const productId = imageProductId.trim();
-    if (!productId) {
-      setImageUploadError('Nhập ID sản phẩm cần cập nhật ảnh.');
-      return;
-    }
-    if (!imageFile) {
-      setImageUploadError('Chọn một file ảnh trước khi upload.');
-      return;
-    }
-    if (!imageFile.type.startsWith('image/')) {
-      setImageUploadError('File đã chọn không phải định dạng ảnh.');
-      return;
-    }
-    if (imageFile.size > MAX_IMAGE_FILE_SIZE) {
-      setImageUploadError('Ảnh vượt quá giới hạn 1 MB.');
-      return;
-    }
-
-    setIsUploadingImage(true);
-    const startedAt = performance.now();
-    try {
-      const image = await readFileAsDataUrl(imageFile);
-      const result = await fetch(`/api/products/${encodeURIComponent(productId)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ image }),
-      });
-      const nextResponse = await readResponse(result, startedAt);
-      setResponse(nextResponse);
-      if (!result.ok) {
-        const message = nextResponse.data?.error || `HTTP ${result.status}`;
-        setImageUploadError(`Upload không thành công: ${message}`);
-        return;
-      }
-      dispatch(catalogApi.util.invalidateTags(['Products']));
-      setImageUploadSuccess(true);
-      setUploadedProductId(productId);
-    } catch (error) {
-      setImageUploadError(`Không thể lưu ảnh: ${error.message}`);
-    } finally {
-      setIsUploadingImage(false);
-    }
   };
 
   const sendRequest = async (event) => {
@@ -332,53 +257,6 @@ export default function ApiDocs() {
           </button>
         </header>
 
-        <section className="api-docs-image-upload">
-          <div>
-            <h2>Upload ảnh sản phẩm (demo)</h2>
-            <p className="api-docs-note">
-              File được chuyển thành Data URL và lưu trong LocalStorage của trình duyệt này.
-              Giới hạn 1 MB mỗi ảnh; không upload lên server.
-            </p>
-          </div>
-          <form className="api-docs-image-form" onSubmit={uploadProductImage}>
-            <label>
-              ID sản phẩm
-              <input
-                className="input api-docs-mono"
-                value={imageProductId}
-                onChange={(event) => setImageProductId(event.target.value)}
-                required
-              />
-            </label>
-            <label>
-              Chọn ảnh
-              <input
-                className="input"
-                type="file"
-                accept="image/*"
-                onChange={(event) => {
-                  setImageFile(event.target.files?.[0] ?? null);
-                  setImageUploadError('');
-                  setImageUploadSuccess(false);
-                }}
-              />
-            </label>
-            <button type="submit" className="btn btn--dark" disabled={isUploadingImage || isSending}>
-              {isUploadingImage ? 'Đang lưu ảnh...' : 'Upload ảnh'}
-            </button>
-            {imageUploadError && <p className="form-error" role="alert">{imageUploadError}</p>}
-            {imageUploadSuccess && (
-              <p className="api-docs-upload-success" role="status">
-                Đã lưu ảnh vào mock data; danh mục đang được cập nhật tự động.
-                {' '}
-                <a href={`/products/${encodeURIComponent(uploadedProductId)}`}>
-                  Mở trang sản phẩm
-                </a>
-              </p>
-            )}
-          </form>
-        </section>
-
         <form className="api-docs-request form" onSubmit={sendRequest}>
           <label>
             Ví dụ endpoint
@@ -417,7 +295,7 @@ export default function ApiDocs() {
                 required
               />
             </label>
-            <button type="submit" className="btn btn--dark" disabled={isSending || isUploadingImage}>
+            <button type="submit" className="btn btn--dark" disabled={isSending}>
               {isSending ? 'Đang gửi...' : 'Gửi request'}
             </button>
           </div>
