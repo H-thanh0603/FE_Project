@@ -40,7 +40,7 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | Checkout nhiều bước & lịch sử đơn hàng (mô phỏng) | ✅ | Thông tin nhận hàng, giao hàng, thanh toán giả lập và xác nhận đơn; không có giao dịch thật |
 | Chi tiết đơn hàng (mô phỏng) | ✅ | Xem sản phẩm, phí, địa chỉ nhận và trạng thái đơn |
 | Thao tác đơn hàng (mô phỏng) | ✅ | Hủy đơn chờ xử lý, mua lại và cập nhật trạng thái để demo |
-| Đăng nhập / Đăng ký & bảo vệ route (mô phỏng) | ✅ | `AuthLayout` hai cột, `ProtectedRoute` kèm điều hướng `next`; đăng nhập/đăng ký qua fake API, mật khẩu băm PBKDF2 |
+| Đăng nhập / Đăng ký & bảo vệ route (mô phỏng) | ✅ | `AuthLayout` hai cột, `ProtectedRoute` kèm điều hướng `next`; đăng nhập/đăng ký/đổi mật khẩu qua fake API, mật khẩu băm PBKDF2 |
 | Hồ sơ người dùng (fake API) | ✅ | `PUT /api/auth/profile` yêu cầu Bearer token; kiểm tra email trùng, đồng bộ mock DB và hồ sơ client |
 | Sổ địa chỉ giao hàng (mô phỏng) | ✅ | Thêm, sửa, xóa, chọn mặc định; chọn nhanh khi checkout |
 | Quên mật khẩu (fake API) | ✅ | `POST /api/auth/forgot-password`; token demo một lần, hạn 15 phút; không gửi email thật |

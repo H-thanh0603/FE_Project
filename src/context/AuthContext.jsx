@@ -79,8 +79,8 @@ export function AuthProvider({ children }) {
     return authRegister({ name, email, phone, password });
   }, []);
 
-  const changePassword = useCallback(async ({ email, currentPassword, newPassword }) => {
-    return authChangePassword({ email, currentPassword, newPassword });
+  const changePassword = useCallback(async ({ currentPassword, newPassword, logoutAfterChange }) => {
+    return authChangePassword({ currentPassword, newPassword, logoutAfterChange });
   }, []);
 
   const updateProfile = useCallback(async ({ name, email, phone }) => {

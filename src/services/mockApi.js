@@ -518,19 +518,69 @@ async function router(method, path, params, body, headers, db) {
   }
 
   if (path === '/api/auth/change-password' && method === 'POST') {
-    const { email, currentPassword, newPassword } = body || {};
-    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const token = (headers?.authorization || '').replace(/^Bearer\s+/i, '');
+    const session = db.authTokens[token];
+    const userId = typeof session === 'string' ? session : session?.userId;
+    if (!userId) return error(401, 'Chưa đăng nhập.');
+    if (session?.expiresAt && session.expiresAt <= Date.now()) {
+      delete db.authTokens[token];
+      saveDb(db);
+      return error(401, 'Phiên đăng nhập đã hết hạn.');
+    }
+
+    const { currentPassword, newPassword, logoutAfterChange = false } = body || {};
     if (typeof newPassword !== 'string' || newPassword.length < 6) {
       return error(422, 'Mật khẩu mới cần ít nhất 6 ký tự.');
     }
-    const user = db.users.find((item) => item.email.toLowerCase() === normalizedEmail);
+    if (typeof currentPassword !== 'string' || !currentPassword) {
+      return error(422, 'Vui lòng nhập mật khẩu hiện tại.');
+    }
+    const user = db.users.find((item) => item.id === userId);
     const validPassword = user?.auth
       ? await verifyPassword(currentPassword, user.auth)
       : user?.password === currentPassword;
-    if (!user || !validPassword) return error(401, 'Email hoặc mật khẩu hiện tại không đúng.');
+    if (!user || !validPassword) return error(401, 'Mật khẩu hiện tại không đúng.');
+    if (
+      currentPassword === newPassword ||
+      (user.auth && await verifyPassword(newPassword, user.auth))
+    ) {
+      return error(422, 'Mật khẩu mới không được giống mật khẩu hiện tại.');
+    }
 
-    user.auth = await hashPassword(newPassword);
+    let accounts;
+    try {
+      accounts = JSON.parse(getStorage()?.getItem(STORAGE_KEYS.ACCOUNTS) || '[]');
+    } catch {
+      return error(500, 'Không đọc được dữ liệu tài khoản.');
+    }
+    if (
+      !Array.isArray(accounts) ||
+      accounts.some((account) =>
+        !account ||
+        typeof account.id !== 'string' ||
+        typeof account.email !== 'string'
+      )
+    ) {
+      return error(500, 'Dữ liệu tài khoản không đúng định dạng.');
+    }
+
+    const auth = await hashPassword(newPassword);
+    user.auth = auth;
     delete user.password;
+    for (const account of accounts) {
+      if (account.id === user.id) account.auth = auth;
+    }
+    for (const [otherToken, otherSession] of Object.entries(db.authTokens)) {
+      const ownerId = typeof otherSession === 'string' ? otherSession : otherSession?.userId;
+      if (
+        ownerId === user.id &&
+        (logoutAfterChange || otherToken !== token)
+      ) {
+        delete db.authTokens[otherToken];
+      }
+    }
+
+    getStorage()?.setItem(STORAGE_KEYS.ACCOUNTS, JSON.stringify(accounts));
     saveDb(db);
     return json(200, { updated: true });
   }

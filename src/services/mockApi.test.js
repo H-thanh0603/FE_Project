@@ -506,3 +506,145 @@ test('fake API cập nhật hồ sơ yêu cầu phiên hợp lệ, chặn email 
     }
   }
 });
+
+test('fake API đổi mật khẩu yêu cầu phiên, xác minh mật khẩu hiện tại và đồng bộ mật khẩu mới', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const { hashPassword, verifyPassword } = await vite.ssrLoadModule('/src/services/authCrypto.js');
+    const registered = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: {
+        name: 'Nguyễn Thị A',
+        email: 'password@example.com',
+        phone: '',
+        password: 'oldPass123',
+      },
+    });
+    assert.equal(registered.status, 201);
+    globalThis.localStorage.setItem('shoe_store_accounts', JSON.stringify([{
+      ...registered.data,
+      auth: await hashPassword('oldPass123'),
+    }]));
+
+    const firstLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'password@example.com', password: 'oldPass123' },
+    });
+    const activeLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'password@example.com', password: 'oldPass123' },
+    });
+
+    const unauthenticated = await request({
+      method: 'POST',
+      url: '/api/auth/change-password',
+      body: { currentPassword: 'oldPass123', newPassword: 'newPass123' },
+    });
+    assert.equal(unauthenticated.status, 401);
+
+    const wrongPassword = await request({
+      method: 'POST',
+      url: '/api/auth/change-password',
+      headers: { authorization: `Bearer ${activeLogin.data.token}` },
+      body: { currentPassword: 'incorrect', newPassword: 'newPass123' },
+    });
+    assert.equal(wrongPassword.status, 401);
+
+    const samePassword = await request({
+      method: 'POST',
+      url: '/api/auth/change-password',
+      headers: { authorization: `Bearer ${activeLogin.data.token}` },
+      body: { currentPassword: 'oldPass123', newPassword: 'oldPass123' },
+    });
+    assert.equal(samePassword.status, 422);
+
+    const changed = await request({
+      method: 'POST',
+      url: '/api/auth/change-password',
+      headers: { authorization: `Bearer ${activeLogin.data.token}` },
+      body: { currentPassword: 'oldPass123', newPassword: 'newPass123' },
+    });
+    assert.equal(changed.status, 200);
+
+    const oldSession = await request({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${firstLogin.data.token}` },
+    });
+    assert.equal(oldSession.status, 401);
+    const currentSession = await request({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${activeLogin.data.token}` },
+    });
+    assert.equal(currentSession.status, 200);
+
+    const oldPasswordLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'password@example.com', password: 'oldPass123' },
+    });
+    assert.equal(oldPasswordLogin.status, 401);
+    const newPasswordLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'password@example.com', password: 'newPass123' },
+    });
+    assert.equal(newPasswordLogin.status, 200);
+
+    const changedAndLoggedOut = await request({
+      method: 'POST',
+      url: '/api/auth/change-password',
+      headers: { authorization: `Bearer ${newPasswordLogin.data.token}` },
+      body: {
+        currentPassword: 'newPass123',
+        newPassword: 'anotherPass123',
+        logoutAfterChange: true,
+      },
+    });
+    assert.equal(changedAndLoggedOut.status, 200);
+
+    const revokedSession = await request({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${newPasswordLogin.data.token}` },
+    });
+    assert.equal(revokedSession.status, 401);
+
+    const finalLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'password@example.com', password: 'anotherPass123' },
+    });
+    assert.equal(finalLogin.status, 200);
+
+    const accounts = JSON.parse(globalThis.localStorage.getItem('shoe_store_accounts'));
+    assert.equal(await verifyPassword('anotherPass123', accounts[0].auth), true);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});

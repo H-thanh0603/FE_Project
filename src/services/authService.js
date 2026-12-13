@@ -214,24 +214,26 @@ export async function register({ name, email, phone, password }) {
 /**
  * Đổi mật khẩu: kiểm tra mật cũ, lưu hash+salt mới.
  */
-export async function changePassword({ email, currentPassword, newPassword }) {
-  const normalized = email.trim().toLowerCase();
-  const accounts = loadAccounts();
-  const idx = accounts.findIndex((a) => a.email.toLowerCase() === normalized);
+export async function changePassword({ currentPassword, newPassword, logoutAfterChange = false }) {
+  const session = load(TOKEN_KEY);
+  if (!session?.token) return { ok: false, error: 'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.' };
 
-  const { response, data } = await postAuth('change-password', {
-    email: normalized,
-    currentPassword,
-    newPassword,
+  const response = await fetch(`${getApiBaseUrl()}auth/change-password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.token}`,
+    },
+    body: JSON.stringify({ currentPassword, newPassword, logoutAfterChange }),
   });
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    data = {};
+  }
   if (!response.ok) {
     return { ok: false, error: data?.error || 'Không thể đổi mật khẩu.' };
-  }
-
-  const newAuth = await hashPassword(newPassword);
-  if (idx >= 0) {
-    accounts[idx] = { ...accounts[idx], auth: newAuth };
-    saveAccounts(accounts);
   }
   return { ok: true };
 }

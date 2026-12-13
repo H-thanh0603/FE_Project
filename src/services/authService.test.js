@@ -57,6 +57,13 @@ test('đăng nhập và đổi mật khẩu dùng fake API, tài khoản demo c�
       });
     }
     if (url === '/api/auth/change-password') {
+      assert.equal(options.method, 'POST');
+      assert.equal(options.headers.Authorization, 'Bearer api-session-token');
+      assert.deepEqual(Object.keys(body).sort(), [
+        'currentPassword',
+        'logoutAfterChange',
+        'newPassword',
+      ]);
       if (body.currentPassword !== currentPassword) {
         return Response.json({ error: 'Email hoặc mật khẩu hiện tại không đúng.' }, { status: 401 });
       }
@@ -75,12 +82,21 @@ test('đăng nhập và đổi mật khẩu dùng fake API, tài khoản demo c�
     });
     assert.equal(oldDemoLogin.ok, false);
 
-    const changed = await changePassword({
+    const firstLogin = await login({
       email: 'new@example.com',
+      password: 'initialPass123',
+    });
+    assert.equal(firstLogin.ok, true);
+
+    const changed = await changePassword({
       currentPassword: 'initialPass123',
       newPassword: 'newpassword123',
     });
     assert.equal(changed.ok, true);
+    assert.equal(
+      JSON.parse(globalThis.localStorage.getItem('shoe_store_session')).token,
+      'api-session-token',
+    );
 
     const oldPassLogin = await login({
       email: 'new@example.com',
