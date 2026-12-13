@@ -14,6 +14,7 @@ export default function Profile() {
   });
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   const setField = (field) => (event) => {
     setForm((previous) => ({ ...previous, [field]: event.target.value }));
@@ -21,7 +22,7 @@ export default function Profile() {
     setMessage('');
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
 
     if (!isNotEmpty(form.name)) {
@@ -37,13 +38,20 @@ export default function Profile() {
       return;
     }
 
-    const result = updateProfile(form);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
+    setSubmitting(true);
+    try {
+      const result = await updateProfile(form);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
 
-    setMessage('Thông tin hồ sơ đã được cập nhật.');
+      setMessage('Thông tin hồ sơ đã được cập nhật.');
+    } catch {
+      setError('Không thể kết nối fake API. Vui lòng thử lại.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (!user) {
@@ -68,7 +76,7 @@ export default function Profile() {
           <div className="eyebrow">Tài khoản của bạn</div>
           <h1 className="section-title">Thông Tin Cá Nhân</h1>
           <p className="page-note">
-            Thông tin được lưu trên trình duyệt này; đây là tài khoản mô phỏng frontend.
+            Thông tin được cập nhật qua fake API; dữ liệu mẫu được lưu trên trình duyệt này.
           </p>
         </div>
 
@@ -118,8 +126,8 @@ export default function Profile() {
           {error && <p className="form-error" role="alert">{error}</p>}
           {message && <p className="profile-success" role="status">{message}</p>}
 
-          <button type="submit" className="btn btn--red">
-            Lưu thay đổi
+          <button type="submit" className="btn btn--red" disabled={submitting}>
+            {submitting ? 'Đang lưu...' : 'Lưu thay đổi'}
           </button>
         </form>
 

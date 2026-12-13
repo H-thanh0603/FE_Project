@@ -407,3 +407,102 @@ test('fake API quên mật khẩu tạo token một lần và đặt lại mật
     }
   }
 });
+
+test('fake API cập nhật hồ sơ yêu cầu phiên hợp lệ, chặn email trùng và đồng bộ dữ liệu user', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const registerUser = (name, email) => request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: { name, email, phone: '', password: 'password123' },
+    });
+    const first = await registerUser('Nguyễn Thị A', 'first@example.com');
+    const second = await registerUser('Nguyễn Thị B', 'second@example.com');
+    assert.equal(first.status, 201);
+    assert.equal(second.status, 201);
+    globalThis.localStorage.setItem('shoe_store_accounts', JSON.stringify([
+      { ...first.data, auth: { hash: 'hash-1', salt: 'salt-1' } },
+      { ...second.data, auth: { hash: 'hash-2', salt: 'salt-2' } },
+    ]));
+
+    const login = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'first@example.com', password: 'password123' },
+    });
+    const headers = { authorization: `Bearer ${login.data.token}` };
+
+    const unauthenticated = await request({
+      method: 'PUT',
+      url: '/api/auth/profile',
+      body: { name: 'Updated', email: 'updated@example.com' },
+    });
+    assert.equal(unauthenticated.status, 401);
+
+    const duplicateEmail = await request({
+      method: 'PUT',
+      url: '/api/auth/profile',
+      headers,
+      body: { name: 'Updated', email: 'second@example.com', phone: '0912345678' },
+    });
+    assert.equal(duplicateEmail.status, 409);
+
+    const updated = await request({
+      method: 'PUT',
+      url: '/api/auth/profile',
+      headers,
+      body: {
+        name: ' Nguyễn Thị A mới ',
+        email: ' Updated@Example.com ',
+        phone: '0912345678',
+      },
+    });
+    assert.equal(updated.status, 200);
+    assert.deepEqual(updated.data.user, {
+      id: first.data.id,
+      name: 'Nguyễn Thị A mới',
+      email: 'updated@example.com',
+      phone: '0912345678',
+      role: 'customer',
+    });
+
+    const currentUser = await request({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers,
+    });
+    assert.equal(currentUser.data.email, 'updated@example.com');
+    const users = await request({ method: 'GET', url: '/api/users' });
+    assert.equal(users.data.find((user) => user.id === first.data.id).email, 'updated@example.com');
+
+    const loginWithUpdatedEmail = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'updated@example.com', password: 'password123' },
+    });
+    assert.equal(loginWithUpdatedEmail.status, 200);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});

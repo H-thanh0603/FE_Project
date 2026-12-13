@@ -85,7 +85,7 @@ export function AuthProvider({ children }) {
 
   const updateProfile = useCallback(async ({ name, email, phone }) => {
     if (!user) return { ok: false, error: 'Chưa đăng nhập.' };
-    const result = updateProfileInfo({ currentEmail: user.email, name, email, phone });
+    const result = await updateProfileInfo({ name, email, phone });
     if (result.ok) {
       setUser(result.user);
     }

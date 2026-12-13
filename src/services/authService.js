@@ -153,13 +153,11 @@ export async function getCurrentUser() {
   if (!data?.id || !data?.email) {
     throw new Error('Phản hồi người dùng từ fake API không hợp lệ.');
   }
-  const accounts = loadAccounts();
-  const account = accounts.find((item) => item.id === data.id);
   return {
     id: data.id,
-    name: account?.name || data.name || '',
-    email: account?.email || data.email,
-    phone: account?.phone || data.phone || '',
+    name: data.name || '',
+    email: data.email,
+    phone: data.phone || '',
     ...(data.role ? { role: data.role } : {}),
   };
 }
@@ -269,41 +267,47 @@ export async function resetPassword({ token, newPassword }) {
 
 /* ─── Profile update ───────────────────────────────────────────── */
 
-export function updateProfileInfo({ currentEmail, name, email, phone }) {
-  const normalized = currentEmail.trim().toLowerCase();
-  const accounts = loadAccounts();
-  const idx = accounts.findIndex((a) => a.email.toLowerCase() === normalized);
+export async function updateProfileInfo({ name, email, phone }) {
+  const session = load(TOKEN_KEY);
+  if (!session?.token) return { ok: false, error: 'Chưa đăng nhập.' };
 
-  if (idx === -1) return { ok: false, error: 'Không tìm thấy tài khoản.' };
-
-  const newEmail = email.trim().toLowerCase();
-
-  // Kiểm tra email mới không trùng tài khoản khác
-  if (newEmail !== normalized &&
-      accounts.some((a, i) => i !== idx && a.email.toLowerCase() === newEmail)) {
-    return { ok: false, error: 'Email này đã được sử dụng bởi tài khoản khác.' };
+  const response = await fetch(`${getApiBaseUrl()}auth/profile`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.token}`,
+    },
+    body: JSON.stringify({
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      phone: phone?.trim() || '',
+    }),
+  });
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    data = {};
+  }
+  if (!response.ok) {
+    return { ok: false, error: data?.error || 'Không thể cập nhật hồ sơ.' };
+  }
+  if (!data?.user?.id || !data.user.email) {
+    throw new Error('Phản hồi cập nhật hồ sơ từ fake API không hợp lệ.');
   }
 
-  accounts[idx] = {
-    ...accounts[idx],
-    name: name.trim(),
-    email: newEmail,
-    phone: phone?.trim() || '',
-  };
-  saveAccounts(accounts);
-
   const user = {
-    id: accounts[idx].id,
-    name: accounts[idx].name,
-    email: accounts[idx].email,
-    phone: accounts[idx].phone,
+    id: data.user.id,
+    name: data.user.name || '',
+    email: data.user.email,
+    phone: data.user.phone || '',
+    ...(data.user.role ? { role: data.user.role } : {}),
   };
-
   const storedSession = load(TOKEN_KEY);
   if (storedSession?.token) {
     const remember = Boolean(getLocalStorage()?.getItem(TOKEN_KEY));
-    storedSession.email = newEmail;
-    if (storedSession.user) storedSession.user.email = newEmail;
+    storedSession.email = user.email;
+    storedSession.user = user;
     save(TOKEN_KEY, storedSession, remember);
   }
 

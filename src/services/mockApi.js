@@ -14,6 +14,7 @@ import { COUPONS } from './couponService.js';
 import { INITIAL_REVIEWS } from './reviewService.js';
 import { hashPassword, verifyPassword } from './authCrypto.js';
 import { STORAGE_KEYS } from '../utils/constants.js';
+import { isEmail, isPhone } from '../utils/validators.js';
 
 const DB_KEY = STORAGE_KEYS.MOCK_DB;
 const CATALOG_VERSION = 5;
@@ -435,6 +436,84 @@ async function router(method, path, params, body, headers, db) {
       name: account?.name || user.name,
       phone: account?.phone || user.phone,
       role: user.role,
+    });
+  }
+
+  if (path === '/api/auth/profile' && method === 'PUT') {
+    const token = (headers?.authorization || '').replace(/^Bearer\s+/i, '');
+    const session = db.authTokens[token];
+    const userId = typeof session === 'string' ? session : session?.userId;
+    if (!userId) return error(401, 'Chưa đăng nhập.');
+    if (session?.expiresAt && session.expiresAt <= Date.now()) {
+      delete db.authTokens[token];
+      saveDb(db);
+      return error(401, 'Phiên đăng nhập đã hết hạn.');
+    }
+
+    const user = db.users.find((item) => item.id === userId);
+    if (!user) return error(404, 'Không tìm thấy tài khoản.');
+
+    const { name, email, phone } = body || {};
+    if (
+      typeof name !== 'string' || !name.trim() ||
+      typeof email !== 'string' || !isEmail(email.trim()) ||
+      (phone !== undefined && typeof phone !== 'string')
+    ) {
+      return error(422, 'Họ tên và email hợp lệ là bắt buộc.');
+    }
+    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedPhone = typeof phone === 'string' ? phone.trim() : '';
+    if (normalizedPhone && !isPhone(normalizedPhone)) {
+      return error(422, 'Số điện thoại gồm 10 chữ số, bắt đầu bằng 0.');
+    }
+    if (db.users.some((item) =>
+      item.id !== user.id && item.email.toLowerCase() === normalizedEmail
+    )) {
+      return error(409, 'Email này đã được sử dụng bởi tài khoản khác.');
+    }
+
+    let accounts;
+    try {
+      accounts = JSON.parse(getStorage()?.getItem(STORAGE_KEYS.ACCOUNTS) || '[]');
+    } catch {
+      return error(500, 'Không đọc được dữ liệu tài khoản.');
+    }
+    if (
+      !Array.isArray(accounts) ||
+      accounts.some((account) =>
+        !account ||
+        typeof account.id !== 'string' ||
+        typeof account.email !== 'string'
+      )
+    ) {
+      return error(500, 'Dữ liệu tài khoản không đúng định dạng.');
+    }
+    if (accounts.some((account) =>
+      account.id !== user.id && account.email.toLowerCase() === normalizedEmail
+    )) {
+      return error(409, 'Email này đã được sử dụng bởi tài khoản khác.');
+    }
+
+    const localAccount = accounts.find((account) => account.id === user.id);
+    user.name = name.trim();
+    user.email = normalizedEmail;
+    user.phone = normalizedPhone;
+    if (localAccount) {
+      localAccount.name = user.name;
+      localAccount.email = user.email;
+      localAccount.phone = user.phone;
+    }
+
+    getStorage()?.setItem(STORAGE_KEYS.ACCOUNTS, JSON.stringify(accounts));
+    saveDb(db);
+    return json(200, {
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        role: user.role,
+      },
     });
   }
 
