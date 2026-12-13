@@ -40,11 +40,11 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | Checkout nhiều bước & lịch sử đơn hàng (mô phỏng) | ✅ | Thông tin nhận hàng, giao hàng, thanh toán giả lập và xác nhận đơn; không có giao dịch thật |
 | Chi tiết đơn hàng (mô phỏng) | ✅ | Xem sản phẩm, phí, địa chỉ nhận và trạng thái đơn |
 | Thao tác đơn hàng (mô phỏng) | ✅ | Hủy đơn chờ xử lý, mua lại và cập nhật trạng thái để demo |
-| Đăng nhập / Đăng ký & bảo vệ route (mô phỏng) | ✅ | `AuthLayout` hai cột, `ProtectedRoute` kèm điều hướng `next`; mật khẩu băm PBKDF2, lưu hash + salt |
+| Đăng nhập / Đăng ký & bảo vệ route (mô phỏng) | ✅ | `AuthLayout` hai cột, `ProtectedRoute` kèm điều hướng `next`; đăng nhập/đăng ký qua fake API, mật khẩu băm PBKDF2 |
 | Hồ sơ người dùng (mô phỏng) | ✅ | Xem, sửa tên, email, số điện thoại; lưu LocalStorage |
 | Sổ địa chỉ giao hàng (mô phỏng) | ✅ | Thêm, sửa, xóa, chọn mặc định; chọn nhanh khi checkout |
-| Quên mật khẩu (mô phỏng) | ✅ | Hiển thị thông báo gửi email giả lập |
-| Đặt lại mật khẩu (mô phỏng) | ✅ | `/reset-password`, dùng reset token trong localStorage; mật khẩu mới hash PBKDF2 |
+| Quên mật khẩu (fake API) | ✅ | `POST /api/auth/forgot-password`; token demo một lần, hạn 15 phút; không gửi email thật |
+| Đặt lại mật khẩu (fake API) | ✅ | `/reset-password`; API xác thực token, hash PBKDF2 và vô hiệu hóa token sau khi dùng |
 | Đánh giá sản phẩm | ✅ | Điểm sao trung bình, danh sách nhận xét, form gửi đánh giá lưu LocalStorage |
 | Xem nhanh sản phẩm (Quick View) | ✅ | Nút xem nhanh trên ProductCard, modal xem ảnh, chọn size và mua nhanh |
 | Hướng dẫn đo kích cỡ giày & bộ tính size tự động | ✅ | `SizeGuideModal`: tính size theo chiều dài chân + bảng quy đổi EU/US/UK/cm |

@@ -234,13 +234,12 @@ test('DELETE user xóa tài khoản, bản ghi mock và token liên quan', async
     assert.equal(deleted.status, 200);
     assert.deepEqual(deleted.data, { deleted: true, id: userId });
 
-    const { login: loginWithLocalAuth } =
-      await vite.ssrLoadModule('/src/services/authService.js');
-    const localLogin = await loginWithLocalAuth({
-      email: registered.data.email,
-      password: 'password123',
+    const apiLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: registered.data.email, password: 'password123' },
     });
-    assert.equal(localLogin.ok, false);
+    assert.equal(apiLogin.status, 401);
 
     const users = await request({ method: 'GET', url: '/api/users' });
     assert.deepEqual(users.data, []);
@@ -307,6 +306,98 @@ test('mock DB cũ tự loại tài khoản demo hardcode', async () => {
     const updatedDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
     assert.equal(updatedDb.users.some((user) => user.id === 'user-1'), false);
     assert.equal('legacy-demo-token' in updatedDb.authTokens, false);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('fake API quên mật khẩu tạo token một lần và đặt lại mật khẩu được', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const { hashPassword, verifyPassword } = await vite.ssrLoadModule('/src/services/authCrypto.js');
+    const registered = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: {
+        name: 'Nguyễn Thị B',
+        email: 'reset@example.com',
+        phone: '0987654321',
+        password: 'oldPass123',
+      },
+    });
+    assert.equal(registered.status, 201);
+    globalThis.localStorage.setItem('shoe_store_accounts', JSON.stringify([{
+      ...registered.data,
+      auth: await hashPassword('oldPass123'),
+    }]));
+
+    const requestReset = await request({
+      method: 'POST',
+      url: '/api/auth/forgot-password',
+      body: { email: 'RESET@example.com' },
+    });
+    assert.equal(requestReset.status, 200);
+    assert.equal(requestReset.data.delivery, 'mock');
+    assert.equal(typeof requestReset.data.resetToken, 'string');
+
+    const validToken = await request({
+      method: 'POST',
+      url: '/api/auth/validate-reset-token',
+      body: { token: requestReset.data.resetToken },
+    });
+    assert.equal(validToken.status, 200);
+
+    const reset = await request({
+      method: 'POST',
+      url: '/api/auth/reset-password',
+      body: { token: requestReset.data.resetToken, newPassword: 'newPass123' },
+    });
+    assert.equal(reset.status, 200);
+
+    const reusedToken = await request({
+      method: 'POST',
+      url: '/api/auth/validate-reset-token',
+      body: { token: requestReset.data.resetToken },
+    });
+    assert.equal(reusedToken.status, 400);
+
+    const oldLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'reset@example.com', password: 'oldPass123' },
+    });
+    assert.equal(oldLogin.status, 401);
+
+    const newLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'reset@example.com', password: 'newPass123' },
+    });
+    assert.equal(newLogin.status, 200);
+
+    const accounts = JSON.parse(globalThis.localStorage.getItem('shoe_store_accounts'));
+    assert.equal(await verifyPassword('newPass123', accounts[0].auth), true);
   } finally {
     await vite.close();
     if (previousLocalStorage) {

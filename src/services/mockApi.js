@@ -52,6 +52,7 @@ function initDb() {
     coupons: clone(COUPONS),
     users: [],
     authTokens: {},
+    resetTokens: {},
   };
   getStorage()?.setItem(DB_KEY, JSON.stringify(db));
   return db;
@@ -172,6 +173,14 @@ function loadDb() {
     migrated = true;
   }
   const users = Array.isArray(existing.users) ? existing.users : [];
+  if (!existing.authTokens || typeof existing.authTokens !== 'object') {
+    existing.authTokens = {};
+    migrated = true;
+  }
+  if (!existing.resetTokens || typeof existing.resetTokens !== 'object') {
+    existing.resetTokens = {};
+    migrated = true;
+  }
   const legacyDemoUser = users.find((user) =>
     user.id === 'user-1' &&
     user.email?.toLowerCase() === 'user@example.com' &&
@@ -179,8 +188,10 @@ function loadDb() {
   );
   if (legacyDemoUser) {
     existing.users = users.filter((user) => user !== legacyDemoUser);
-    for (const [token, ownerId] of Object.entries(existing.authTokens || {})) {
-      if (ownerId === legacyDemoUser.id) delete existing.authTokens[token];
+    for (const [token, session] of Object.entries(existing.authTokens)) {
+      if ((typeof session === 'string' ? session : session?.userId) === legacyDemoUser.id) {
+        delete existing.authTokens[token];
+      }
     }
     migrated = true;
   }
@@ -327,7 +338,8 @@ async function router(method, path, params, body, headers, db) {
     ].filter(Boolean));
     const deletedIds = new Set(matchingDbUsers.map((user) => user.id));
     db.users = dbUsers.filter((user) => !deletedIds.has(user.id));
-    for (const [token, ownerId] of Object.entries(db.authTokens || {})) {
+    for (const [token, session] of Object.entries(db.authTokens || {})) {
+      const ownerId = typeof session === 'string' ? session : session?.userId;
       if (deletedIds.has(ownerId)) delete db.authTokens[token];
     }
 
@@ -351,11 +363,17 @@ async function router(method, path, params, body, headers, db) {
       ? await verifyPassword(password, user.auth)
       : user?.password === password;
     if (!user || !validPassword) return error(401, 'Email hoặc mật khẩu không đúng.');
-    const token = 'mock-token-' + user.id + '-' + Date.now();
-    db.authTokens[token] = user.id;
+    if (!user.auth) {
+      user.auth = await hashPassword(password);
+      delete user.password;
+    }
+    const token = `mock-token-${crypto.randomUUID()}`;
+    const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    db.authTokens[token] = { userId: user.id, expiresAt };
     saveDb(db);
     return json(200, {
       token,
+      expiresAt,
       user: { id: user.id, email: user.email, name: user.name, phone: user.phone, role: user.role },
     });
   }
@@ -397,11 +415,138 @@ async function router(method, path, params, body, headers, db) {
 
   if (path === '/api/auth/me' && method === 'GET') {
     const token = (headers?.authorization || '').replace(/^Bearer\s+/i, '');
-    const userId = db.authTokens[token];
+    const session = db.authTokens[token];
+    const userId = typeof session === 'string' ? session : session?.userId;
     if (!userId) return error(401, 'Chưa đăng nhập.');
+    if (session?.expiresAt && session.expiresAt <= Date.now()) {
+      delete db.authTokens[token];
+      saveDb(db);
+      return error(401, 'Phiên đăng nhập đã hết hạn.');
+    }
     const user = db.users.find((u) => u.id === userId);
     if (!user) return error(401, 'Người dùng không tồn tại.');
-    return json(200, { id: user.id, email: user.email, name: user.name, phone: user.phone, role: user.role });
+    const accounts = JSON.parse(getStorage()?.getItem(STORAGE_KEYS.ACCOUNTS) || '[]');
+    const account = Array.isArray(accounts)
+      ? accounts.find((item) => item.id === user.id)
+      : null;
+    return json(200, {
+      id: user.id,
+      email: account?.email || user.email,
+      name: account?.name || user.name,
+      phone: account?.phone || user.phone,
+      role: user.role,
+    });
+  }
+
+  if (path === '/api/auth/change-password' && method === 'POST') {
+    const { email, currentPassword, newPassword } = body || {};
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (typeof newPassword !== 'string' || newPassword.length < 6) {
+      return error(422, 'Mật khẩu mới cần ít nhất 6 ký tự.');
+    }
+    const user = db.users.find((item) => item.email.toLowerCase() === normalizedEmail);
+    const validPassword = user?.auth
+      ? await verifyPassword(currentPassword, user.auth)
+      : user?.password === currentPassword;
+    if (!user || !validPassword) return error(401, 'Email hoặc mật khẩu hiện tại không đúng.');
+
+    user.auth = await hashPassword(newPassword);
+    delete user.password;
+    saveDb(db);
+    return json(200, { updated: true });
+  }
+
+  if (path === '/api/auth/forgot-password' && method === 'POST') {
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    if (!email) return error(422, 'Email không hợp lệ.');
+
+    const user = db.users.find((item) => item.email.toLowerCase() === email);
+    const result = { message: 'Nếu email tồn tại, hướng dẫn đặt lại mật khẩu sẽ được gửi.' };
+    if (!user) return json(200, result);
+
+    for (const [hash, record] of Object.entries(db.resetTokens || {})) {
+      if (record.userId === user.id) delete db.resetTokens[hash];
+    }
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    const resetToken = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const tokenHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(resetToken));
+    const tokenKey = Array.from(new Uint8Array(tokenHash), (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('');
+    const expiresAt = Date.now() + 15 * 60 * 1000;
+    db.resetTokens[tokenKey] = { userId: user.id, expiresAt };
+    saveDb(db);
+
+    return json(200, {
+      ...result,
+      resetToken,
+      expiresAt,
+      delivery: 'mock',
+    });
+  }
+
+  if (path === '/api/auth/validate-reset-token' && method === 'POST') {
+    const token = typeof body?.token === 'string' ? body.token : '';
+    if (!token) return error(400, 'Token không hợp lệ hoặc đã hết hạn.');
+    const tokenHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+    const tokenKey = Array.from(new Uint8Array(tokenHash), (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('');
+    const record = db.resetTokens[tokenKey];
+    const userExists = record && db.users.some((user) => user.id === record.userId);
+    if (!record || record.expiresAt <= Date.now() || !userExists) {
+      if (record) delete db.resetTokens[tokenKey];
+      saveDb(db);
+      return error(400, 'Token không hợp lệ hoặc đã hết hạn.');
+    }
+    return json(200, { valid: true, expiresAt: record.expiresAt });
+  }
+
+  if (path === '/api/auth/reset-password' && method === 'POST') {
+    const { token, newPassword } = body || {};
+    if (typeof newPassword !== 'string' || newPassword.length < 6) {
+      return error(422, 'Mật khẩu mới cần ít nhất 6 ký tự.');
+    }
+    if (typeof token !== 'string' || !token) {
+      return error(400, 'Token không hợp lệ hoặc đã hết hạn.');
+    }
+    const tokenHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+    const tokenKey = Array.from(new Uint8Array(tokenHash), (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('');
+    const record = db.resetTokens[tokenKey];
+    const user = record && db.users.find((item) => item.id === record.userId);
+    if (!record || record.expiresAt <= Date.now() || !user) {
+      if (record) delete db.resetTokens[tokenKey];
+      saveDb(db);
+      return error(400, 'Token không hợp lệ hoặc đã hết hạn.');
+    }
+
+    let accounts;
+    try {
+      accounts = JSON.parse(getStorage()?.getItem(STORAGE_KEYS.ACCOUNTS) || '[]');
+    } catch {
+      return error(500, 'Không đọc được dữ liệu tài khoản.');
+    }
+    if (!Array.isArray(accounts)) return error(500, 'Dữ liệu tài khoản không đúng định dạng.');
+
+    const auth = await hashPassword(newPassword);
+    user.auth = auth;
+    delete user.password;
+    for (const account of accounts) {
+      if (account.id === user.id) account.auth = auth;
+    }
+    for (const [key, session] of Object.entries(db.resetTokens)) {
+      if (session.userId === user.id) delete db.resetTokens[key];
+    }
+    for (const [key, session] of Object.entries(db.authTokens)) {
+      const ownerId = typeof session === 'string' ? session : session?.userId;
+      if (ownerId === user.id) delete db.authTokens[key];
+    }
+
+    getStorage()?.setItem(STORAGE_KEYS.ACCOUNTS, JSON.stringify(accounts));
+    saveDb(db);
+    return json(200, { updated: true });
   }
 
   /* ─── PRODUCTS ────────────────────────────────────────────────── */

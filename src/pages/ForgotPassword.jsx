@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import AuthLayout from '../components/layout/AuthLayout';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import { isEmail } from '../utils/validators';
-import { createResetToken } from '../services/authService';
+import { requestPasswordReset } from '../services/authService';
 
 export default function ForgotPassword() {
   useDocumentTitle('Quên mật khẩu');
@@ -11,44 +11,54 @@ export default function ForgotPassword() {
   const [error, setError] = useState('');
   const [sent, setSent] = useState(false);
   const [resetToken, setResetToken] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     if (!isEmail(email)) {
       setError('Email chưa đúng định dạng.');
       return;
     }
     setError('');
-
-    const token = createResetToken(email);
-    if (!token) {
-      setError('Email chưa được đăng ký.');
-      return;
+    setSubmitting(true);
+    try {
+      const result = await requestPasswordReset(email);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setResetToken(result.resetToken || '');
+      setSent(true);
+    } catch {
+      setError('Không thể kết nối fake API. Vui lòng thử lại.');
+    } finally {
+      setSubmitting(false);
     }
-
-    setResetToken(token);
-    setSent(true);
   };
 
   return (
     <AuthLayout
       eyebrow="Khôi phục tài khoản"
       title="Quên Mật Khẩu"
-      subtitle="Nhập email đăng ký, chúng tôi sẽ gửi hướng dẫn đặt lại mật khẩu."
+      subtitle="Nhập email đăng ký để yêu cầu tạo liên kết đặt lại mật khẩu."
     >
       {sent ? (
         <div className="forgot-success">
           <span className="icon forgot-success-icon">mark_email_read</span>
           <p>
-            Đã gửi hướng dẫn tới <strong>{email}</strong>.
+            Nếu email <strong>{email}</strong> tồn tại, hệ thống sẽ gửi hướng dẫn đặt lại mật khẩu.
           </p>
-          <p className="page-note">Kiểm tra hộp thư đến và làm theo các bước đặt lại mật khẩu.</p>
-          <Link
-            to={`/reset-password?token=${encodeURIComponent(resetToken)}`}
-            className="btn btn--red"
-          >
-            Đặt lại mật khẩu ngay
-          </Link>
+          <p className="page-note">
+            Fake API hiện không gửi email thật. Token bên dưới chỉ dùng để kiểm thử luồng demo.
+          </p>
+          {resetToken && (
+            <Link
+              to={`/reset-password?token=${encodeURIComponent(resetToken)}`}
+              className="btn btn--red"
+            >
+              Mở liên kết đặt lại (demo)
+            </Link>
+          )}
           <Link to="/login" className="btn btn--dark">
             Về trang đăng nhập
           </Link>
@@ -71,8 +81,8 @@ export default function ForgotPassword() {
             {error && <span className="field-error">{error}</span>}
           </div>
 
-          <button type="submit" className="btn btn--red">
-            Gửi hướng dẫn
+          <button type="submit" className="btn btn--red" disabled={submitting}>
+            {submitting ? 'Đang xử lý...' : 'Gửi hướng dẫn'}
           </button>
         </form>
       )}

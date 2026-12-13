@@ -18,7 +18,10 @@ function createMemoryStorage() {
   };
 }
 
-test('không seed lại tài khoản demo cũ và vẫn hỗ trợ đăng nhập, đổi mật khẩu tài khoản đã đăng ký', async () => {
+test('đăng nhập và đổi mật khẩu dùng fake API, tài khoản demo cũ không được khôi phục', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const previousSessionStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const previousFetch = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
   globalThis.localStorage = createMemoryStorage();
   globalThis.sessionStorage = createMemoryStorage();
   const accountAuth = await hashPassword('initialPass123');
@@ -38,33 +41,69 @@ test('không seed lại tài khoản demo cũ và vẫn hỗ trợ đăng nhập
       auth: accountAuth,
     },
   ]));
+  let currentPassword = 'initialPass123';
+  globalThis.fetch = async (url, options = {}) => {
+    const body = options.body ? JSON.parse(options.body) : {};
+    if (url === '/api/auth/login') {
+      if (body.email !== 'new@example.com' || body.password !== currentPassword) {
+        return Response.json({ error: 'Email hoặc mật khẩu không đúng.' }, { status: 401 });
+      }
+      return Response.json({
+        token: 'api-session-token',
+        expiresAt: Date.now() + 60_000,
+        user: { id: 'user-registered-1', name: 'Nguyễn Thị B', email: 'new@example.com' },
+      });
+    }
+    if (url === '/api/auth/change-password') {
+      if (body.currentPassword !== currentPassword) {
+        return Response.json({ error: 'Email hoặc mật khẩu hiện tại không đúng.' }, { status: 401 });
+      }
+      currentPassword = body.newPassword;
+      return Response.json({ updated: true });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
 
-  const accounts = removeLegacyDemoAccount();
-  assert.deepEqual(accounts.map((account) => account.id), ['user-registered-1']);
-  const oldDemoLogin = await login({
-    email: 'user@example.com',
-    password: '123456',
-  });
-  assert.equal(oldDemoLogin.ok, false);
+  try {
+    const accounts = removeLegacyDemoAccount();
+    assert.deepEqual(accounts.map((account) => account.id), ['user-registered-1']);
+    const oldDemoLogin = await login({
+      email: 'user@example.com',
+      password: '123456',
+    });
+    assert.equal(oldDemoLogin.ok, false);
 
-  const changed = await changePassword({
-    email: 'new@example.com',
-    currentPassword: 'initialPass123',
-    newPassword: 'newpassword123',
-  });
-  assert.equal(changed.ok, true);
+    const changed = await changePassword({
+      email: 'new@example.com',
+      currentPassword: 'initialPass123',
+      newPassword: 'newpassword123',
+    });
+    assert.equal(changed.ok, true);
 
-  const oldPassLogin = await login({
-    email: 'new@example.com',
-    password: 'initialPass123',
-  });
-  assert.equal(oldPassLogin.ok, false);
+    const oldPassLogin = await login({
+      email: 'new@example.com',
+      password: 'initialPass123',
+    });
+    assert.equal(oldPassLogin.ok, false);
 
-  const newPassLogin = await login({
-    email: 'new@example.com',
-    password: 'newpassword123',
-  });
-  assert.equal(newPassLogin.ok, true);
+    const newPassLogin = await login({
+      email: 'new@example.com',
+      password: 'newpassword123',
+    });
+    assert.equal(newPassLogin.ok, true);
+    assert.equal(newPassLogin.user.id, 'user-registered-1');
+    assert.equal(
+      JSON.parse(globalThis.localStorage.getItem('shoe_store_session')).token,
+      'api-session-token',
+    );
+  } finally {
+    if (previousLocalStorage) Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    else delete globalThis.localStorage;
+    if (previousSessionStorage) Object.defineProperty(globalThis, 'sessionStorage', previousSessionStorage);
+    else delete globalThis.sessionStorage;
+    if (previousFetch) Object.defineProperty(globalThis, 'fetch', previousFetch);
+    else delete globalThis.fetch;
+  }
 });
 
 test('đăng ký gửi request fake API rồi lưu tài khoản tương thích với phiên đăng nhập hiện tại', async () => {
