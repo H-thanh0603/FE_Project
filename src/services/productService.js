@@ -27,7 +27,7 @@ const fetchApi = fetchBaseQuery({
 
 export const catalogApi = createApi({
   reducerPath: 'catalogApi',
-  tagTypes: ['Order', 'Review', 'Coupon'],
+  tagTypes: ['Order', 'Review', 'Coupon', 'Products'],
   baseQuery: async (args, api, extraOptions) => {
     const result = await fetchApi(args, api, extraOptions);
     if (result.error) return result;
@@ -48,7 +48,10 @@ export const catalogApi = createApi({
     return valid ? result : { error: { status: 'CUSTOM_ERROR', error: 'Dữ liệu danh mục không hợp lệ.' } };
   },
   endpoints: (builder) => ({
-    getProducts: builder.query({ query: () => 'products' }),
+    getProducts: builder.query({
+      query: () => 'products',
+      providesTags: ['Products'],
+    }),
     getBrands: builder.query({ query: () => 'brands' }),
   }),
 });

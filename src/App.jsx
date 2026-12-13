@@ -22,12 +22,14 @@ const Profile = lazy(() => import('./pages/Profile'));
 const Addresses = lazy(() => import('./pages/Addresses'));
 const NotFound = lazy(() => import('./pages/NotFound'));
 const ChangePassword = lazy(() => import('./pages/ChangePassword'));
+const ApiDocs = lazy(() => import('./pages/ApiDocs'));
 
 export default function App() {
   return (
     <Routes>
       <Route element={<MainLayout />}>
         <Route index element={<Home />} />
+        <Route path="dev/api-docs" element={<ApiDocs />} />
         <Route path="products" element={<Products />} />
         <Route path="products/:id" element={<ProductDetail />} />
         <Route path="wishlist" element={<Wishlist />} />

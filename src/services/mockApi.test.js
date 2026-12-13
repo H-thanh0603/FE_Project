@@ -1,0 +1,318 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createServer } from 'vite';
+
+test('nâng cấp mock catalog cũ và khôi phục sản phẩm bị thiếu', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map([
+    ['shoe_store_mock_db', JSON.stringify({
+      products: [{
+        id: 'nike-air-zoom-pegasus-41',
+        image: '/images/shoes/nike-air-zoom-pegasus-41.jpg',
+      }, {
+        id: 'adidas-ultraboost-light',
+        image: 'images/shoes/ultraboost-light-shoes.webp',
+      }],
+    })],
+  ]);
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const oldImageResponse = await request({
+      method: 'GET',
+      url: '/api/products/nike-air-zoom-pegasus-41',
+    });
+    assert.equal(oldImageResponse.status, 200);
+    assert.equal(oldImageResponse.data.image, '/images/shoes/nike-air-zoom-pegasus-41.avif');
+
+    const relativeImageResponse = await request({
+      method: 'GET',
+      url: '/api/products/adidas-ultraboost-light',
+    });
+    assert.equal(relativeImageResponse.status, 200);
+    assert.equal(relativeImageResponse.data.image, '/images/shoes/ultraboost-light-shoes.webp');
+
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify({ products: [] }));
+    const missingProductResponse = await request({
+      method: 'GET',
+      url: '/api/products/nike-air-zoom-pegasus-41',
+    });
+    assert.equal(missingProductResponse.status, 200);
+    assert.equal(missingProductResponse.data.name, 'Nike Air Zoom Pegasus 41');
+
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify({
+      catalogVersion: 2,
+      products: [{
+        id: 'nike-air-zoom-pegasus-41',
+        image: '/images/shoes/nike-air-zoom-pegasus-41.avif',
+      }],
+    }));
+    const dunkResponse = await request({
+      method: 'GET',
+      url: '/api/products/nike-dunk-low-retro',
+    });
+    assert.equal(dunkResponse.status, 200);
+    assert.equal(dunkResponse.data.name, 'Nike Dunk Low Retro');
+    assert.equal(dunkResponse.data.image, '/images/shoes/nike-dunk-low-retro.avif');
+
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify({
+      catalogVersion: 5,
+      sourceProductIds: ['nike-air-zoom-pegasus-41'],
+      products: [{
+        id: 'nike-air-zoom-pegasus-41',
+        image: '/images/shoes/nike-air-zoom-pegasus-41.avif',
+      }],
+    }));
+    const dynamicallyAddedProductResponse = await request({
+      method: 'GET',
+      url: '/api/products/nike-dunk-low-retro',
+    });
+    assert.equal(dynamicallyAddedProductResponse.status, 200);
+    assert.equal(dynamicallyAddedProductResponse.data.name, 'Nike Dunk Low Retro');
+
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify({
+      catalogVersion: 5,
+      sourceProductIds: ['nike-dunk-low-retro'],
+      products: [],
+    }));
+    const deletedProductResponse = await request({
+      method: 'GET',
+      url: '/api/products/nike-dunk-low-retro',
+    });
+    assert.equal(deletedProductResponse.status, 404);
+
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify({
+      catalogVersion: 5,
+      sourceProductIds: ['nike-lebron-witness-8'],
+      sourceProductImages: { 'nike-lebron-witness-8': '' },
+      products: [{ id: 'nike-lebron-witness-8', image: '' }],
+    }));
+    const updatedSourceImageResponse = await request({
+      method: 'GET',
+      url: '/api/products/nike-lebron-witness-8',
+    });
+    assert.equal(updatedSourceImageResponse.status, 200);
+    assert.equal(
+      updatedSourceImageResponse.data.image,
+      '/images/shoes/nike-lebron-witness-8.avif',
+    );
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('fake API đăng ký tài khoản với email chuẩn hóa, chống trùng và chỉ lưu password dạng hash', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const registered = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: {
+        name: 'Nguyễn Thị B',
+        email: ' New@Example.com ',
+        phone: '0987654321',
+        password: 'password123',
+      },
+    });
+
+    assert.equal(registered.status, 201);
+    assert.equal(registered.data.email, 'new@example.com');
+    assert.equal(registered.data.phone, '0987654321');
+
+    const duplicate = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: {
+        name: 'Nguyễn Thị B',
+        email: 'NEW@example.com',
+        password: 'password123',
+      },
+    });
+    assert.equal(duplicate.status, 409);
+
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    const savedUser = db.users.find((user) => user.id === registered.data.id);
+    assert.ok(savedUser.auth.hash);
+    assert.equal('password' in savedUser, false);
+
+    const login = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'NEW@example.com', password: 'password123' },
+    });
+    assert.equal(login.status, 200);
+    assert.equal(login.data.user.id, registered.data.id);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('DELETE user xóa tài khoản, bản ghi mock và token liên quan', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const registered = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: {
+        name: 'Nguyễn Thị B',
+        email: 'new@example.com',
+        phone: '0987654321',
+        password: 'password123',
+      },
+    });
+    assert.equal(registered.status, 201);
+
+    globalThis.localStorage.setItem('shoe_store_accounts', JSON.stringify([{
+      ...registered.data,
+      auth: { hash: 'hash', salt: 'salt' },
+    }]));
+
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    const userId = registered.data.id;
+    db.authTokens['test-session-token'] = userId;
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(db));
+
+    const deleted = await request({
+      method: 'DELETE',
+      url: `/api/users/${userId}`,
+    });
+    assert.equal(deleted.status, 200);
+    assert.deepEqual(deleted.data, { deleted: true, id: userId });
+
+    const { login: loginWithLocalAuth } =
+      await vite.ssrLoadModule('/src/services/authService.js');
+    const localLogin = await loginWithLocalAuth({
+      email: registered.data.email,
+      password: 'password123',
+    });
+    assert.equal(localLogin.ok, false);
+
+    const users = await request({ method: 'GET', url: '/api/users' });
+    assert.deepEqual(users.data, []);
+
+    const updatedDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    assert.equal(updatedDb.users.some((user) => user.id === userId), false);
+    assert.equal('test-session-token' in updatedDb.authTokens, false);
+
+    const missing = await request({
+      method: 'DELETE',
+      url: `/api/users/${userId}`,
+    });
+    assert.equal(missing.status, 404);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('mock DB cũ tự loại tài khoản demo hardcode', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    await request({ method: 'GET', url: '/api/users' });
+
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    db.users.push({
+      id: 'user-1',
+      email: 'user@example.com',
+      password: '123456',
+      name: 'Nguyễn Văn A',
+      phone: '0912345678',
+      role: 'customer',
+    });
+    db.authTokens['legacy-demo-token'] = 'user-1';
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(db));
+
+    const login = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'user@example.com', password: '123456' },
+    });
+    assert.equal(login.status, 401);
+
+    const updatedDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    assert.equal(updatedDb.users.some((user) => user.id === 'user-1'), false);
+    assert.equal('legacy-demo-token' in updatedDb.authTokens, false);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});

@@ -12,8 +12,11 @@ import originalProducts from '../data/products.json';
 import originalBrands from '../data/brands.json';
 import { COUPONS } from './couponService.js';
 import { INITIAL_REVIEWS } from './reviewService.js';
+import { hashPassword, verifyPassword } from './authCrypto.js';
+import { STORAGE_KEYS } from '../utils/constants.js';
 
-const DB_KEY = 'shoe_store_mock_db';
+const DB_KEY = STORAGE_KEYS.MOCK_DB;
+const CATALOG_VERSION = 5;
 const DELAY_MIN = 200;
 const DELAY_MAX = 600;
 let mockOrderSeq = 0;
@@ -34,7 +37,12 @@ function getDb() {
 
 function initDb() {
   const db = {
+    catalogVersion: CATALOG_VERSION,
     products: originalProducts,
+    sourceProductIds: originalProducts.map((product) => product.id),
+    sourceProductImages: Object.fromEntries(
+      originalProducts.map((product) => [product.id, normalizeImagePath(product.image)]),
+    ),
     brands: originalBrands,
     cart: { items: [] },
     orders: [],
@@ -42,16 +50,7 @@ function initDb() {
     reviewsSeeded: true,
     notifications: [],
     coupons: clone(COUPONS),
-    users: [
-      {
-        id: 'user-1',
-        email: 'user@example.com',
-        password: '123456',
-        name: 'Nguyễn Văn A',
-        phone: '0912345678',
-        role: 'customer',
-      },
-    ],
+    users: [],
     authTokens: {},
   };
   getStorage()?.setItem(DB_KEY, JSON.stringify(db));
@@ -62,6 +61,102 @@ function loadDb() {
   const existing = getDb();
   if (!existing) return initDb();
   let migrated = false;
+  if (existing.catalogVersion !== CATALOG_VERSION) {
+    const products = Array.isArray(existing.products) ? existing.products : [];
+    const productsById = new Map(
+      products
+        .filter((product) => product && typeof product.id === 'string')
+        .map((product) => [product.id, product]),
+    );
+
+    for (const sourceProduct of originalProducts) {
+      const storedProduct = productsById.get(sourceProduct.id);
+      const sourceImage = normalizeImagePath(sourceProduct.image);
+      if (!storedProduct) {
+        const restoredProduct = clone(sourceProduct);
+        restoredProduct.image = sourceImage;
+        products.push(restoredProduct);
+        productsById.set(restoredProduct.id, restoredProduct);
+        continue;
+      }
+
+      const previousJpgPath = sourceImage?.replace(/\.avif$/i, '.jpg');
+      const legacyImagePaths = new Set([
+        sourceProduct.image,
+        sourceImage?.replace(/^\//, ''),
+        previousJpgPath,
+        previousJpgPath?.replace(/^\//, ''),
+      ]);
+      if (
+        sourceImage &&
+        (!storedProduct.image ||
+          (storedProduct.image !== sourceImage && legacyImagePaths.has(storedProduct.image)))
+      ) {
+        storedProduct.image = sourceImage;
+      }
+    }
+
+    existing.products = products;
+    existing.catalogVersion = CATALOG_VERSION;
+    existing.sourceProductIds = originalProducts.map((product) => product.id);
+    existing.sourceProductImages = Object.fromEntries(
+      originalProducts.map((product) => [product.id, normalizeImagePath(product.image)]),
+    );
+    migrated = true;
+  }
+  if (!Array.isArray(existing.sourceProductIds)) {
+    existing.sourceProductIds = originalProducts.map((product) => product.id);
+    migrated = true;
+  } else {
+    const sourceProductIds = new Set(
+      existing.sourceProductIds.filter((id) => typeof id === 'string'),
+    );
+    const storedProducts = Array.isArray(existing.products) ? existing.products : [];
+    const storedProductsById = new Map(
+      storedProducts
+        .filter((product) => product && typeof product.id === 'string')
+        .map((product) => [product.id, product]),
+    );
+    const sourceProductImages = (
+      existing.sourceProductImages &&
+      typeof existing.sourceProductImages === 'object' &&
+      !Array.isArray(existing.sourceProductImages)
+    ) ? { ...existing.sourceProductImages } : {};
+    for (const sourceProduct of originalProducts) {
+      const sourceImage = normalizeImagePath(sourceProduct.image);
+      const storedProduct = storedProductsById.get(sourceProduct.id);
+      if (!sourceProductIds.has(sourceProduct.id)) {
+        sourceProductIds.add(sourceProduct.id);
+        if (!storedProduct) {
+          const newProduct = clone(sourceProduct);
+          newProduct.image = sourceImage;
+          storedProducts.push(newProduct);
+          storedProductsById.set(newProduct.id, newProduct);
+        }
+        sourceProductImages[sourceProduct.id] = sourceImage;
+        migrated = true;
+        continue;
+      }
+
+      const previousSourceImage = sourceProductImages[sourceProduct.id];
+      if (sourceImage !== previousSourceImage) {
+        if (storedProduct && (!storedProduct.image || storedProduct.image === previousSourceImage)) {
+          storedProduct.image = sourceImage;
+        }
+        sourceProductImages[sourceProduct.id] = sourceImage;
+        migrated = true;
+      } else if (!Object.hasOwn(sourceProductImages, sourceProduct.id)) {
+        if (storedProduct && !storedProduct.image && sourceImage) {
+          storedProduct.image = sourceImage;
+        }
+        sourceProductImages[sourceProduct.id] = sourceImage;
+        migrated = true;
+      }
+    }
+    existing.products = storedProducts;
+    existing.sourceProductIds = [...sourceProductIds];
+    existing.sourceProductImages = sourceProductImages;
+  }
   if (!Array.isArray(existing.coupons) || !existing.coupons.some((c) => c.label && typeof c.value === 'number')) {
     existing.coupons = clone(COUPONS);
     migrated = true;
@@ -76,6 +171,19 @@ function loadDb() {
     existing.reviewsSeeded = true;
     migrated = true;
   }
+  const users = Array.isArray(existing.users) ? existing.users : [];
+  const legacyDemoUser = users.find((user) =>
+    user.id === 'user-1' &&
+    user.email?.toLowerCase() === 'user@example.com' &&
+    user.password === '123456'
+  );
+  if (legacyDemoUser) {
+    existing.users = users.filter((user) => user !== legacyDemoUser);
+    for (const [token, ownerId] of Object.entries(existing.authTokens || {})) {
+      if (ownerId === legacyDemoUser.id) delete existing.authTokens[token];
+    }
+    migrated = true;
+  }
   if (migrated) saveDb(existing);
   return existing;
 }
@@ -86,6 +194,18 @@ function saveDb(db) {
 
 function clone(obj) {
   return JSON.parse(JSON.stringify(obj));
+}
+
+function normalizeImagePath(image) {
+  if (
+    typeof image !== 'string' ||
+    !image ||
+    image.startsWith('/') ||
+    /^[a-z][a-z\d+.-]*:/i.test(image)
+  ) {
+    return image;
+  }
+  return `/${image}`;
 }
 
 /* ─── Delay ngẫu nhiên ──────────────────────────────────────────── */
@@ -128,12 +248,109 @@ async function router(method, path, params, body, headers, db) {
     return p ? clone(p) : null;
   };
 
+  if (path === '/api/users' && method === 'GET') {
+    const rawAccounts = getStorage()?.getItem(STORAGE_KEYS.ACCOUNTS);
+    if (!rawAccounts) return json(200, []);
+
+    let accounts;
+    try {
+      accounts = JSON.parse(rawAccounts);
+    } catch {
+      return error(500, 'Không đọc được dữ liệu tài khoản.');
+    }
+
+    if (
+      !Array.isArray(accounts) ||
+      accounts.some((account) =>
+        !account ||
+        typeof account.id !== 'string' ||
+        typeof account.name !== 'string' ||
+        typeof account.email !== 'string' ||
+        typeof account.phone !== 'string'
+      )
+    ) {
+      return error(500, 'Dữ liệu tài khoản không đúng định dạng.');
+    }
+
+    return json(200, accounts.map(({ id, name, email, phone, createdAt }) => ({
+      id,
+      name,
+      email,
+      phone,
+      ...(typeof createdAt === 'string' ? { createdAt } : {}),
+    })));
+  }
+
+  const userMatch = path.match(/^\/api\/users\/([^/]+)$/);
+  if (userMatch && method === 'DELETE') {
+    let userId;
+    try {
+      userId = decodeURIComponent(userMatch[1]);
+    } catch {
+      return error(400, 'ID người dùng không hợp lệ.');
+    }
+
+    let accounts;
+    try {
+      accounts = JSON.parse(getStorage()?.getItem(STORAGE_KEYS.ACCOUNTS) || '[]');
+    } catch {
+      return error(500, 'Không đọc được dữ liệu tài khoản.');
+    }
+
+    if (
+      !Array.isArray(accounts) ||
+      accounts.some((account) =>
+        !account ||
+        typeof account.id !== 'string' ||
+        typeof account.name !== 'string' ||
+        typeof account.email !== 'string' ||
+        typeof account.phone !== 'string'
+      )
+    ) {
+      return error(500, 'Dữ liệu tài khoản không đúng định dạng.');
+    }
+
+    const account = accounts.find((item) => item.id === userId);
+    const normalizedEmail = account?.email.toLowerCase();
+    const dbUsers = Array.isArray(db.users) ? db.users : [];
+    const matchingDbUsers = dbUsers.filter((user) =>
+      user.id === userId ||
+      (normalizedEmail && user.email.toLowerCase() === normalizedEmail)
+    );
+    if (!account && matchingDbUsers.length === 0) {
+      return error(404, 'Không tìm thấy người dùng.');
+    }
+
+    const deletedEmails = new Set([
+      normalizedEmail,
+      ...matchingDbUsers.map((user) => user.email.toLowerCase()),
+    ].filter(Boolean));
+    const deletedIds = new Set(matchingDbUsers.map((user) => user.id));
+    db.users = dbUsers.filter((user) => !deletedIds.has(user.id));
+    for (const [token, ownerId] of Object.entries(db.authTokens || {})) {
+      if (deletedIds.has(ownerId)) delete db.authTokens[token];
+    }
+
+    getStorage()?.setItem(
+      STORAGE_KEYS.ACCOUNTS,
+      JSON.stringify(accounts.filter((item) =>
+        item.id !== userId && !deletedEmails.has(item.email.toLowerCase())
+      )),
+    );
+    saveDb(db);
+    return json(200, { deleted: true, id: userId });
+  }
+
   /* ─── AUTH ────────────────────────────────────────────────────── */
 
   if (path === '/api/auth/login' && method === 'POST') {
     const { email, password } = body || {};
-    const user = db.users.find((u) => u.email === email && u.password === password);
-    if (!user) return error(401, 'Email hoặc mật khẩu không đúng.');
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const user = db.users.find((u) => u.email.toLowerCase() === normalizedEmail);
+    const validPassword = user?.auth
+      ? await verifyPassword(password, user.auth)
+      : user?.password === password;
+    if (!user || !validPassword) return error(401, 'Email hoặc mật khẩu không đúng.');
     const token = 'mock-token-' + user.id + '-' + Date.now();
     db.authTokens[token] = user.id;
     saveDb(db);
@@ -144,20 +361,38 @@ async function router(method, path, params, body, headers, db) {
   }
 
   if (path === '/api/auth/register' && method === 'POST') {
-    const { email, password, name } = body || {};
-    if (!email || !password) return error(422, 'Email và mật khẩu là bắt buộc.');
-    if (db.users.find((u) => u.email === email)) return error(409, 'Email đã được đăng ký.');
+    const { email, password, name, phone } = body || {};
+    if (
+      typeof email !== 'string' ||
+      !email.trim() ||
+      typeof password !== 'string' ||
+      !password ||
+      typeof name !== 'string' ||
+      !name.trim()
+    ) {
+      return error(422, 'Họ tên, email và mật khẩu là bắt buộc.');
+    }
+    const normalizedEmail = email.trim().toLowerCase();
+    if (db.users.find((u) => u.email.toLowerCase() === normalizedEmail)) {
+      return error(409, 'Email đã được đăng ký.');
+    }
+    const auth = await hashPassword(password);
     const user = {
       id: 'user-' + Date.now(),
-      email,
-      password,
-      name: name || '',
-      phone: '',
+      email: normalizedEmail,
+      auth,
+      name: name.trim(),
+      phone: typeof phone === 'string' ? phone.trim() : '',
       role: 'customer',
     };
     db.users.push(user);
     saveDb(db);
-    return json(201, { id: user.id, email: user.email, name: user.name });
+    return json(201, {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      phone: user.phone,
+    });
   }
 
   if (path === '/api/auth/me' && method === 'GET') {

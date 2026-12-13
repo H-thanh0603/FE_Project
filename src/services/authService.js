@@ -5,20 +5,13 @@
  * Reset token: { token, email, expiresAt } cho luồng quên mật khẩu.
  * Account storage: thêm hash + salt vào object tài khoản.
  *
- * Mọi thứ lưu trong (local|session)Storage tuỳ "remember".
- * Khi có backend, toàn bộ file này thay bằng lời gọi API.
+ * Session và bản tương thích đăng nhập lưu trong (local|session)Storage tuỳ "remember".
+ * Đăng ký gửi request qua fake API; các luồng auth còn lại hiện vẫn chạy phía client.
  */
 
 import { hashPassword, verifyPassword } from './authCrypto.js';
 import { STORAGE_KEYS } from '../utils/constants.js';
-
-export const DEMO_ACCOUNT = {
-  id: 'user-demo-1',
-  name: 'Nguyễn Văn A',
-  email: 'user@example.com',
-  phone: '0912345678',
-  password: '123456',
-};
+import { getApiBaseUrl } from './apiConfig.js';
 
 /* ─── Helpers ──────────────────────────────────────────────────── */
 
@@ -107,41 +100,13 @@ function saveAccounts(list) {
   getLocalStorage()?.setItem(ACCOUNTS_KEY, JSON.stringify(list));
 }
 
-let seedPromise = null;
-
-/**
- * Đảm bảo luôn có sẵn 1 tài khoản demo (khớp mockApi.js) trên trình duyệt sạch.
- */
-export async function ensureDemoAccount() {
+export function removeLegacyDemoAccount() {
   const accounts = loadAccounts();
-  if (accounts.some((a) => a.email.toLowerCase() === DEMO_ACCOUNT.email)) {
-    return accounts;
+  const remainingAccounts = accounts.filter((account) => account.id !== 'user-demo-1');
+  if (remainingAccounts.length !== accounts.length) {
+    saveAccounts(remainingAccounts);
   }
-  if (!seedPromise) {
-    seedPromise = (async () => {
-      const current = loadAccounts();
-      if (current.some((a) => a.email.toLowerCase() === DEMO_ACCOUNT.email)) {
-        return current;
-      }
-      const auth = await hashPassword(DEMO_ACCOUNT.password);
-      const next = [
-        {
-          id: DEMO_ACCOUNT.id,
-          name: DEMO_ACCOUNT.name,
-          email: DEMO_ACCOUNT.email,
-          phone: DEMO_ACCOUNT.phone,
-          auth,
-          createdAt: '2026-01-01T00:00:00.000Z',
-        },
-        ...current,
-      ];
-      saveAccounts(next);
-      return next;
-    })().finally(() => {
-      seedPromise = null;
-    });
-  }
-  return seedPromise;
+  return remainingAccounts;
 }
 
 /* ─── Login / Register ─────────────────────────────────────────── */
@@ -152,7 +117,7 @@ export async function ensureDemoAccount() {
  */
 export async function login({ email, password, remember = true }) {
   const normalized = email.trim().toLowerCase();
-  const accounts = await ensureDemoAccount();
+  const accounts = loadAccounts();
 
   if (!password) {
     return { ok: false, error: 'Vui lòng nhập mật khẩu.' };
@@ -183,32 +148,49 @@ export async function login({ email, password, remember = true }) {
  */
 export async function register({ name, email, phone, password }) {
   const normalized = email.trim().toLowerCase();
-  const accounts = loadAccounts();
 
   if (!password) {
     return { ok: false, error: 'Vui lòng nhập mật khẩu.' };
   }
 
-  if (accounts.some((a) => a.email.toLowerCase() === normalized)) {
-    return { ok: false, error: 'Email này đã được đăng ký.' };
+  const response = await fetch(`${getApiBaseUrl()}auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: name.trim(),
+      email: normalized,
+      phone: phone?.trim() || '',
+      password,
+    }),
+  });
+  const data = await response.json();
+
+  if (!response.ok) {
+    return {
+      ok: false,
+      error: data?.error || 'Không thể tạo tài khoản. Vui lòng thử lại.',
+    };
   }
 
   const auth = await hashPassword(password);
-  const id = `account-${normalized}-${Date.now()}`;
-
   const account = {
-    id,
-    name: name.trim(),
-    email: normalized,
-    phone: phone?.trim() || '',
-    auth, // { hash, salt }
-    createdAt: new Date().toISOString(),
+    id: data.id,
+    name: data.name,
+    email: data.email,
+    phone: data.phone || '',
+    auth,
+    createdAt: data.createdAt || new Date().toISOString(),
   };
 
+  const accounts = loadAccounts().filter((a) => a.email.toLowerCase() !== normalized);
   saveAccounts([...accounts, account]);
 
-  const user = { id, name: account.name, email: account.email, phone: account.phone };
-  createToken(user, true); // mặc định ghi nhớ khi mới đăng ký
+  const user = {
+    id: account.id,
+    name: account.name,
+    email: account.email,
+    phone: account.phone,
+  };
   return { ok: true, user };
 }
 
