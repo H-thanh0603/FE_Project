@@ -5,6 +5,8 @@ import {
   login,
   register,
   removeLegacyDemoAccount,
+  updateProfileInfo,
+  getCurrentUser,
 } from './authService.js';
 import { hashPassword } from './authCrypto.js';
 
@@ -18,7 +20,10 @@ function createMemoryStorage() {
   };
 }
 
-test('không seed lại tài khoản demo cũ và vẫn hỗ trợ đăng nhập, đổi mật khẩu tài khoản đã đăng ký', async () => {
+test('đăng nhập và đổi mật khẩu dùng fake API, tài khoản demo cũ không được khôi phục', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const previousSessionStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const previousFetch = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
   globalThis.localStorage = createMemoryStorage();
   globalThis.sessionStorage = createMemoryStorage();
   const accountAuth = await hashPassword('initialPass123');
@@ -38,33 +43,85 @@ test('không seed lại tài khoản demo cũ và vẫn hỗ trợ đăng nhập
       auth: accountAuth,
     },
   ]));
+  let currentPassword = 'initialPass123';
+  globalThis.fetch = async (url, options = {}) => {
+    const body = options.body ? JSON.parse(options.body) : {};
+    if (url === '/api/auth/login') {
+      if (body.email !== 'new@example.com' || body.password !== currentPassword) {
+        return Response.json({ error: 'Email hoặc mật khẩu không đúng.' }, { status: 401 });
+      }
+      return Response.json({
+        token: 'api-session-token',
+        expiresAt: Date.now() + 60_000,
+        user: { id: 'user-registered-1', name: 'Nguyễn Thị B', email: 'new@example.com' },
+      });
+    }
+    if (url === '/api/auth/change-password') {
+      assert.equal(options.method, 'POST');
+      assert.equal(options.headers.Authorization, 'Bearer api-session-token');
+      assert.deepEqual(Object.keys(body).sort(), [
+        'currentPassword',
+        'logoutAfterChange',
+        'newPassword',
+      ]);
+      if (body.currentPassword !== currentPassword) {
+        return Response.json({ error: 'Email hoặc mật khẩu hiện tại không đúng.' }, { status: 401 });
+      }
+      currentPassword = body.newPassword;
+      return Response.json({ updated: true });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
 
-  const accounts = removeLegacyDemoAccount();
-  assert.deepEqual(accounts.map((account) => account.id), ['user-registered-1']);
-  const oldDemoLogin = await login({
-    email: 'user@example.com',
-    password: '123456',
-  });
-  assert.equal(oldDemoLogin.ok, false);
+  try {
+    const accounts = removeLegacyDemoAccount();
+    assert.deepEqual(accounts.map((account) => account.id), ['user-registered-1']);
+    const oldDemoLogin = await login({
+      email: 'user@example.com',
+      password: '123456',
+    });
+    assert.equal(oldDemoLogin.ok, false);
 
-  const changed = await changePassword({
-    email: 'new@example.com',
-    currentPassword: 'initialPass123',
-    newPassword: 'newpassword123',
-  });
-  assert.equal(changed.ok, true);
+    const firstLogin = await login({
+      email: 'new@example.com',
+      password: 'initialPass123',
+    });
+    assert.equal(firstLogin.ok, true);
 
-  const oldPassLogin = await login({
-    email: 'new@example.com',
-    password: 'initialPass123',
-  });
-  assert.equal(oldPassLogin.ok, false);
+    const changed = await changePassword({
+      currentPassword: 'initialPass123',
+      newPassword: 'newpassword123',
+    });
+    assert.equal(changed.ok, true);
+    assert.equal(
+      JSON.parse(globalThis.localStorage.getItem('shoe_store_session')).token,
+      'api-session-token',
+    );
 
-  const newPassLogin = await login({
-    email: 'new@example.com',
-    password: 'newpassword123',
-  });
-  assert.equal(newPassLogin.ok, true);
+    const oldPassLogin = await login({
+      email: 'new@example.com',
+      password: 'initialPass123',
+    });
+    assert.equal(oldPassLogin.ok, false);
+
+    const newPassLogin = await login({
+      email: 'new@example.com',
+      password: 'newpassword123',
+    });
+    assert.equal(newPassLogin.ok, true);
+    assert.equal(newPassLogin.user.id, 'user-registered-1');
+    assert.equal(
+      JSON.parse(globalThis.localStorage.getItem('shoe_store_session')).token,
+      'api-session-token',
+    );
+  } finally {
+    if (previousLocalStorage) Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    else delete globalThis.localStorage;
+    if (previousSessionStorage) Object.defineProperty(globalThis, 'sessionStorage', previousSessionStorage);
+    else delete globalThis.sessionStorage;
+    if (previousFetch) Object.defineProperty(globalThis, 'fetch', previousFetch);
+    else delete globalThis.fetch;
+  }
 });
 
 test('đăng ký gửi request fake API rồi lưu tài khoản tương thích với phiên đăng nhập hiện tại', async () => {
@@ -150,6 +207,73 @@ test('đăng ký không lưu tài khoản nếu fake API từ chối request', a
     assert.deepEqual(result, { ok: false, error: 'Email đã được đăng ký.' });
     assert.equal(globalThis.localStorage.getItem('shoe_store_accounts'), null);
     assert.equal(globalThis.localStorage.getItem('shoe_store_session'), null);
+  } finally {
+    if (previousLocalStorage) Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    else delete globalThis.localStorage;
+    if (previousSessionStorage) Object.defineProperty(globalThis, 'sessionStorage', previousSessionStorage);
+    else delete globalThis.sessionStorage;
+    if (previousFetch) Object.defineProperty(globalThis, 'fetch', previousFetch);
+    else delete globalThis.fetch;
+  }
+});
+
+test('cập nhật hồ sơ gọi fake API với bearer token và lưu lại phiên theo dữ liệu trả về', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const previousSessionStorage = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const previousFetch = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+  globalThis.localStorage = createMemoryStorage();
+  globalThis.sessionStorage = createMemoryStorage();
+  globalThis.localStorage.setItem('shoe_store_session', JSON.stringify({
+    token: 'profile-token',
+    userId: 'user-1',
+    email: 'old@example.com',
+    expiresAt: Date.now() + 60_000,
+    user: { id: 'user-1', email: 'old@example.com' },
+  }));
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    const user = {
+      id: 'user-1',
+      name: 'Nguyễn Thị A',
+      email: 'new@example.com',
+      phone: '0912345678',
+      role: 'customer',
+    };
+    return Response.json(url === '/api/auth/profile' ? { user } : user);
+  };
+
+  try {
+    const result = await updateProfileInfo({
+      name: ' Nguyễn Thị A ',
+      email: ' New@Example.com ',
+      phone: '0912345678',
+    });
+
+    assert.equal(result.ok, true);
+    assert.deepEqual(result.user, {
+      id: 'user-1',
+      name: 'Nguyễn Thị A',
+      email: 'new@example.com',
+      phone: '0912345678',
+      role: 'customer',
+    });
+    assert.equal(requests[0].url, '/api/auth/profile');
+    assert.equal(requests[0].options.method, 'PUT');
+    assert.equal(requests[0].options.headers.Authorization, 'Bearer profile-token');
+    assert.deepEqual(JSON.parse(requests[0].options.body), {
+      name: 'Nguyễn Thị A',
+      email: 'new@example.com',
+      phone: '0912345678',
+    });
+
+    const storedSession = JSON.parse(globalThis.localStorage.getItem('shoe_store_session'));
+    assert.equal(storedSession.email, 'new@example.com');
+    assert.equal(storedSession.user.email, 'new@example.com');
+    const currentUser = await getCurrentUser();
+    assert.equal(currentUser.email, 'new@example.com');
+    assert.equal(requests[1].url, '/api/auth/me');
+    assert.equal(requests[1].options.headers.Authorization, 'Bearer profile-token');
   } finally {
     if (previousLocalStorage) Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
     else delete globalThis.localStorage;

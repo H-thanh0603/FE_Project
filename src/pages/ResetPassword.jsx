@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import AuthLayout from '../components/layout/AuthLayout';
 import useDocumentTitle from '../hooks/useDocumentTitle';
@@ -12,7 +12,7 @@ export default function ResetPassword() {
   const token = searchParams.get('token') ?? '';
 
   // Validate token ngay khi mount
-  const tokenPayload = validateResetToken(token);
+  const [tokenStatus, setTokenStatus] = useState(token ? 'checking' : 'invalid');
 
   const [form, setForm] = useState({ password: '', confirm: '' });
   const [errors, setErrors] = useState({});
@@ -21,6 +21,26 @@ export default function ResetPassword() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState('');
   const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    if (!token) {
+      setTokenStatus('invalid');
+      return undefined;
+    }
+
+    let active = true;
+    validateResetToken(token)
+      .then((result) => {
+        if (active) setTokenStatus(result.ok ? 'valid' : 'invalid');
+      })
+      .catch(() => {
+        if (active) setTokenStatus('error');
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [token]);
 
   const setField = (field) => (event) =>
     setForm((prev) => ({ ...prev, [field]: event.target.value }));
@@ -58,13 +78,24 @@ export default function ResetPassword() {
     }
   };
 
-  // Token không hợp lệ
-  if (!token) {
+  if (tokenStatus === 'checking') {
+    return (
+      <AuthLayout eyebrow="Khôi phục tài khoản" title="Đang kiểm tra liên kết">
+        <p role="status">Vui lòng đợi trong giây lát...</p>
+      </AuthLayout>
+    );
+  }
+
+  if (tokenStatus === 'invalid' || tokenStatus === 'error') {
     return (
       <AuthLayout eyebrow="Khôi phục tài khoản" title="Liên Kết Không Hợp Lệ">
         <div className="forgot-success">
           <span className="icon forgot-success-icon">error</span>
-          <p>Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.</p>
+          <p>
+            {tokenStatus === 'error'
+              ? 'Không thể xác minh liên kết với fake API.'
+              : 'Liên kết đặt lại mật khẩu không hợp lệ, đã hết hạn hoặc đã được sử dụng.'}
+          </p>
           <Link to="/forgot-password" className="btn btn--red">
             Gửi lại yêu cầu
           </Link>
@@ -80,7 +111,7 @@ export default function ResetPassword() {
     <AuthLayout
       eyebrow="Khôi phục tài khoản"
       title="Đặt Lại Mật Khẩu"
-      subtitle={`Tạo mật khẩu mới cho ${tokenPayload?.email ?? 'tài khoản của bạn'}.`}
+      subtitle="Tạo mật khẩu mới cho tài khoản của bạn."
     >
       {done ? (
         <div className="forgot-success">

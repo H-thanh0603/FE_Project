@@ -5,7 +5,7 @@ import {
   register as authRegister,
   changePassword as authChangePassword,
   removeLegacyDemoAccount,
-  validateToken,
+  getCurrentUser as authGetCurrentUser,
   clearSession,
   updateProfileInfo,
 } from '../services/authService';
@@ -17,28 +17,20 @@ export function AuthProvider({ children }) {
   const [status, setStatus] = useState('loading');
   const [loading, setLoading] = useState(true);
 
-  // Khởi tạo: dọn tài khoản demo cũ & load user info từ token
+  // Khởi tạo: dọn tài khoản demo cũ & xác thực phiên bằng fake API
   useEffect(() => {
     const init = async () => {
       removeLegacyDemoAccount();
-      const payload = validateToken();
-      if (payload) {
-        try {
-          const stored = JSON.parse(localStorage.getItem('shoe_store_accounts')) || [];
-          const found = stored.find((a) => a.email === payload.email);
-          if (found) {
-            setUser({ id: found.id, name: found.name, email: found.email, phone: found.phone });
-            setStatus('authenticated');
-          } else {
-            // Token hợp lệ nhưng account không còn — pretend guest
-            clearSession();
-            setStatus('guest');
-          }
-        } catch {
-          clearSession();
+      try {
+        const currentUser = await authGetCurrentUser();
+        if (currentUser) {
+          setUser(currentUser);
+          setStatus('authenticated');
+        } else {
           setStatus('guest');
         }
-      } else {
+      } catch {
+        clearSession();
         setStatus('guest');
       }
       setLoading(false);
@@ -60,17 +52,12 @@ export function AuthProvider({ children }) {
         setStatus('guest');
       }
       if (e.key === 'shoe_store_session' && e.newValue) {
-        // Có token mới từ tab khác — reload user
+        // Phiên đăng nhập được lưu kèm hồ sơ tối thiểu để đồng bộ tab.
         try {
           const stored = JSON.parse(e.newValue);
-          if (stored?.token) {
-            const payload = JSON.parse(atob(stored.token));
-            const accounts = JSON.parse(localStorage.getItem('shoe_store_accounts')) || [];
-            const found = accounts.find((a) => a.email === payload.email);
-            if (found) {
-              setUser({ id: found.id, name: found.name, email: found.email, phone: found.phone });
-              setStatus('authenticated');
-            }
+          if (stored?.token && stored?.user?.id) {
+            setUser(stored.user);
+            setStatus('authenticated');
           }
         } catch { /* ignore */ }
       }
@@ -92,13 +79,13 @@ export function AuthProvider({ children }) {
     return authRegister({ name, email, phone, password });
   }, []);
 
-  const changePassword = useCallback(async ({ email, currentPassword, newPassword }) => {
-    return authChangePassword({ email, currentPassword, newPassword });
+  const changePassword = useCallback(async ({ currentPassword, newPassword, logoutAfterChange }) => {
+    return authChangePassword({ currentPassword, newPassword, logoutAfterChange });
   }, []);
 
   const updateProfile = useCallback(async ({ name, email, phone }) => {
     if (!user) return { ok: false, error: 'Chưa đăng nhập.' };
-    const result = updateProfileInfo({ currentEmail: user.email, name, email, phone });
+    const result = await updateProfileInfo({ name, email, phone });
     if (result.ok) {
       setUser(result.user);
     }

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import { isPassword, isMatch } from '../utils/validators';
+import './ChangePassword.css';
 
 export default function ChangePassword() {
   useDocumentTitle('Đổi mật khẩu');
@@ -20,6 +21,7 @@ export default function ChangePassword() {
 
   const setField = (field) => (event) => {
     setForm((prev) => ({ ...prev, [field]: event.target.value }));
+    setErrors((previous) => ({ ...previous, [field]: '' }));
     setFormError('');
     setMessage('');
   };
@@ -32,7 +34,7 @@ export default function ChangePassword() {
     if (!isPassword(form.newPassword)) {
       next.newPassword = 'Mật khẩu mới cần ít nhất 6 ký tự.';
     }
-    if (form.currentPassword === form.newPassword) {
+    if (isPassword(form.newPassword) && form.currentPassword === form.newPassword) {
       next.newPassword = 'Mật khẩu mới không được giống mật khẩu hiện tại.';
     }
     if (!isMatch(form.newPassword, form.confirm)) {
@@ -42,8 +44,7 @@ export default function ChangePassword() {
     return Object.keys(next).length === 0;
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const submitChangePassword = async (shouldLogout = false) => {
     if (!validate()) return;
     if (!user) return;
 
@@ -52,9 +53,9 @@ export default function ChangePassword() {
 
     try {
       const result = await changePassword({
-        email: user.email,
         currentPassword: form.currentPassword,
         newPassword: form.newPassword,
+        logoutAfterChange: shouldLogout,
       });
 
       if (!result.ok) {
@@ -62,59 +63,43 @@ export default function ChangePassword() {
         return;
       }
 
-      setMessage('Mật khẩu đã được thay đổi thành công.');
       setForm({ currentPassword: '', newPassword: '', confirm: '' });
+      setErrors({});
+      if (shouldLogout) {
+        logout();
+        navigate('/login', { replace: true });
+        return;
+      }
+      setMessage('Mật khẩu đã được thay đổi thành công.');
     } catch {
-      setFormError('Có lỗi xảy ra, vui lòng thử lại.');
+      setFormError('Không thể kết nối fake API. Vui lòng thử lại.');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleChangeAndLogout = async (e) => {
-    e.preventDefault();
-    if (!validate()) return;
-    if (!user) return;
-
-    setSubmitting(true);
-    setFormError('');
-
-    try {
-      const result = await changePassword({
-        email: user.email,
-        currentPassword: form.currentPassword,
-        newPassword: form.newPassword,
-      });
-
-      if (!result.ok) {
-        setFormError(result.error);
-        return;
-      }
-
-      logout();
-      navigate('/login', { replace: true });
-    } catch {
-      setFormError('Có lỗi xảy ra, vui lòng thử lại.');
-    } finally {
-      setSubmitting(false);
-    }
+  const handleSubmit = (event) => {
+    event.preventDefault();
+    submitChangePassword();
   };
 
   if (!user) return null;
 
   return (
     <div className="container">
-      <div className="page page-narrow">
-        <div className="eyebrow">Tài khoản</div>
-        <h1 className="section-title">Đổi Mật Khẩu</h1>
-        <p className="page-note">
-          Đổi mật khẩu cho tài khoản <strong>{user.email}</strong>.
-        </p>
+      <div className="page page-narrow change-password-page">
+        <header className="change-password-header">
+          <div className="eyebrow">Tài khoản · Bảo mật</div>
+          <h1 className="section-title">Đổi Mật Khẩu</h1>
+          <p className="page-note">
+            Cập nhật mật khẩu cho <strong>{user.email}</strong>. Bạn có thể giữ phiên hiện tại hoặc đăng xuất sau khi đổi.
+          </p>
+        </header>
 
-        <form className="auth-form" onSubmit={handleSubmit} noValidate>
-          <div className="field">
+        <form className="change-password-form" onSubmit={handleSubmit} noValidate>
+          <div className="field change-password-field">
             <label className="field-label" htmlFor="cp-current">Mật khẩu hiện tại</label>
-            <div className="field-input">
+            <div className={`field-input change-password-input${errors.currentPassword ? ' has-error' : ''}`}>
               <span className="icon">lock</span>
               <input
                 id="cp-current"
@@ -123,22 +108,26 @@ export default function ChangePassword() {
                 value={form.currentPassword}
                 onChange={setField('currentPassword')}
                 autoComplete="current-password"
+                required
+                aria-invalid={Boolean(errors.currentPassword)}
+                aria-describedby={errors.currentPassword ? 'cp-current-error' : undefined}
               />
               <button
                 type="button"
-                className="field-eye"
+                className="field-eye change-password-eye"
                 aria-label={showCurrent ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                aria-pressed={showCurrent}
                 onClick={() => setShowCurrent((prev) => !prev)}
               >
                 <span className="icon">{showCurrent ? 'visibility_off' : 'visibility'}</span>
               </button>
             </div>
-            {errors.currentPassword && <span className="field-error">{errors.currentPassword}</span>}
+            {errors.currentPassword && <span id="cp-current-error" className="field-error">{errors.currentPassword}</span>}
           </div>
 
-          <div className="field">
+          <div className="field change-password-field">
             <label className="field-label" htmlFor="cp-new">Mật khẩu mới</label>
-            <div className="field-input">
+            <div className={`field-input change-password-input${errors.newPassword ? ' has-error' : ''}`}>
               <span className="icon">lock_reset</span>
               <input
                 id="cp-new"
@@ -147,22 +136,27 @@ export default function ChangePassword() {
                 value={form.newPassword}
                 onChange={setField('newPassword')}
                 autoComplete="new-password"
+                required
+                aria-invalid={Boolean(errors.newPassword)}
+                aria-describedby={errors.newPassword ? 'cp-new-error cp-new-hint' : 'cp-new-hint'}
               />
               <button
                 type="button"
-                className="field-eye"
+                className="field-eye change-password-eye"
                 aria-label={showNew ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                aria-pressed={showNew}
                 onClick={() => setShowNew((prev) => !prev)}
               >
                 <span className="icon">{showNew ? 'visibility_off' : 'visibility'}</span>
               </button>
             </div>
-            {errors.newPassword && <span className="field-error">{errors.newPassword}</span>}
+            {errors.newPassword && <span id="cp-new-error" className="field-error">{errors.newPassword}</span>}
+            <span id="cp-new-hint" className="change-password-hint">Dùng ít nhất 6 ký tự và khác mật khẩu hiện tại.</span>
           </div>
 
-          <div className="field">
+          <div className="field change-password-field">
             <label className="field-label" htmlFor="cp-confirm">Nhập lại mật khẩu mới</label>
-            <div className="field-input">
+            <div className={`field-input change-password-input${errors.confirm ? ' has-error' : ''}`}>
               <span className="icon">lock_reset</span>
               <input
                 id="cp-confirm"
@@ -171,41 +165,43 @@ export default function ChangePassword() {
                 value={form.confirm}
                 onChange={setField('confirm')}
                 autoComplete="new-password"
+                required
+                aria-invalid={Boolean(errors.confirm)}
+                aria-describedby={errors.confirm ? 'cp-confirm-error' : undefined}
               />
               <button
                 type="button"
-                className="field-eye"
+                className="field-eye change-password-eye"
                 aria-label={showConfirm ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
+                aria-pressed={showConfirm}
                 onClick={() => setShowConfirm((prev) => !prev)}
               >
                 <span className="icon">{showConfirm ? 'visibility_off' : 'visibility'}</span>
               </button>
             </div>
-            {errors.confirm && <span className="field-error">{errors.confirm}</span>}
+            {errors.confirm && <span id="cp-confirm-error" className="field-error">{errors.confirm}</span>}
           </div>
 
           {formError && <p className="form-error" role="alert">{formError}</p>}
           {message && <p className="form-success" role="status">{message}</p>}
 
-          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+          <div className="change-password-actions">
             <button type="submit" className="btn btn--red" disabled={submitting}>
               {submitting ? 'Đang xử lý...' : 'Đổi mật khẩu'}
             </button>
             <button
               type="button"
-              className="btn btn--light"
-              onClick={handleChangeAndLogout}
+              className="btn btn--outline"
+              onClick={() => submitChangePassword(true)}
               disabled={submitting}
             >
               Đổi mật khẩu và đăng xuất
             </button>
           </div>
 
-          <p style={{ marginTop: 16 }}>
-            <button type="button" className="btn btn--light" onClick={() => navigate('/profile')}>
-              ← Quay lại hồ sơ
-            </button>
-          </p>
+          <button type="button" className="btn btn--light change-password-back" onClick={() => navigate('/profile')}>
+            <span aria-hidden="true">←</span> Quay lại hồ sơ
+          </button>
         </form>
       </div>
     </div>

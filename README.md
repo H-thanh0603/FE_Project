@@ -2,7 +2,7 @@
 
 Website thương mại điện tử bán giày xây dựng bằng **React + Vite**, tập trung vào **Frontend** (thiết kế Kinetic). Dự án đã hoàn thiện đầy đủ luồng mua sắm phía client: tìm kiếm/lọc sản phẩm, xem chi tiết & tồn kho theo size, giỏ hàng + mini cart drawer, mã giảm giá, thanh toán & quản lý đơn hàng mô phỏng, tài khoản & phân quyền route.
 
-> **Về mô phỏng backend:** Frontend gọi **Fetch API qua RTK Query** đến `/api/products` và `/api/brands`; **MSW** chặn request và trả dữ liệu JSON ngay trong trình duyệt, không cần backend riêng. Trang thử API tại `/dev/api-docs` hỗ trợ gửi request đến các endpoint mock hiện có. **Redux Toolkit** quản lý giỏ hàng, coupon và mini cart drawer; giỏ hàng, danh sách yêu thích và lịch sử đơn hàng được lưu bằng **LocalStorage**. Chức năng đặt hàng và đăng nhập vẫn mô phỏng, không có thanh toán hay xác thực thực tế. Mật khẩu được băm bằng **PBKDF2 (Web Crypto)** trong trình duyệt; đây không thay thế backend thật.
+> **Về mô phỏng backend:** Frontend gọi các endpoint `/api/...` bằng Fetch API; **MSW** chặn request và trả dữ liệu từ mock database trong trình duyệt, không cần backend riêng. `/dev/api-docs` có ví dụ cho các endpoint đang được hỗ trợ. Đăng ký, đăng nhập, hồ sơ, mật khẩu và sổ địa chỉ đều là fake API; dữ liệu không đồng bộ giữa thiết bị và đây không phải xác thực/backend thật. Không có email đặt lại mật khẩu hay giao dịch thanh toán thật. Mật khẩu được băm bằng **PBKDF2 (Web Crypto)** trong trình duyệt.
 
 ---
 
@@ -30,7 +30,7 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | Giỏ hàng & Mini Cart Drawer (thêm / sửa / xóa, lưu LocalStorage) | ✅ | Redux `cartSlice`; hook `useCart` giữ nguyên cách gọi cho các component |
 | Hoàn tác xóa sản phẩm khỏi giỏ | ✅ | Toast có nút Hoàn tác trong 5 giây trên trang giỏ hàng và mini cart; khôi phục size, phối màu, số lượng; hết hiệu lực khi tải lại trang, xóa toàn bộ giỏ hoặc đặt hàng |
 | Giao tiếp API & cache danh mục | ✅ | Fetch API qua RTK Query, MSW giả lập HTTP, có trạng thái tải / lỗi / thử lại |
-| API Docs & Tester | ✅ | `/dev/api-docs` gửi GET / POST / PUT / PATCH / DELETE đến các endpoint mock, có `GET /api/users` |
+| API Docs & Tester | ✅ | `/dev/api-docs` có ví dụ cho các endpoint mock, bao gồm auth, hồ sơ, sổ địa chỉ và `GET /api/users` |
 | Danh sách yêu thích | ✅ | `WishlistContext`, tích hợp nút tim trên thẻ sản phẩm |
 | Sản phẩm đã xem gần đây | ✅ | Lưu tối đa 8 sản phẩm trong LocalStorage; hiển thị ở trang chủ và chi tiết |
 | Tìm kiếm, lọc theo thương hiệu, danh mục, giá, size, màu và khuyến mãi | ✅ | `ProductFilter`, đồng bộ toàn bộ tham số lọc/sắp xếp/trang lên URL query |
@@ -40,11 +40,11 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | Checkout nhiều bước & lịch sử đơn hàng (mô phỏng) | ✅ | Thông tin nhận hàng, giao hàng, thanh toán giả lập và xác nhận đơn; không có giao dịch thật |
 | Chi tiết đơn hàng (mô phỏng) | ✅ | Xem sản phẩm, phí, địa chỉ nhận và trạng thái đơn |
 | Thao tác đơn hàng (mô phỏng) | ✅ | Hủy đơn chờ xử lý, mua lại và cập nhật trạng thái để demo |
-| Đăng nhập / Đăng ký & bảo vệ route (mô phỏng) | ✅ | `AuthLayout` hai cột, `ProtectedRoute` kèm điều hướng `next`; mật khẩu băm PBKDF2, lưu hash + salt |
-| Hồ sơ người dùng (mô phỏng) | ✅ | Xem, sửa tên, email, số điện thoại; lưu LocalStorage |
-| Sổ địa chỉ giao hàng (mô phỏng) | ✅ | Thêm, sửa, xóa, chọn mặc định; chọn nhanh khi checkout |
-| Quên mật khẩu (mô phỏng) | ✅ | Hiển thị thông báo gửi email giả lập |
-| Đặt lại mật khẩu (mô phỏng) | ✅ | `/reset-password`, dùng reset token trong localStorage; mật khẩu mới hash PBKDF2 |
+| Đăng nhập / Đăng ký & bảo vệ route (mô phỏng) | ✅ | `AuthLayout` hai cột, `ProtectedRoute` kèm điều hướng `next`; đăng nhập/đăng ký/đổi mật khẩu qua fake API, mật khẩu băm PBKDF2 |
+| Hồ sơ người dùng (fake API) | ✅ | `PUT /api/auth/profile` yêu cầu Bearer token; kiểm tra email trùng, đồng bộ mock DB và hồ sơ client |
+| Sổ địa chỉ giao hàng (fake API) | ✅ | CRUD qua `GET/POST /api/addresses`, `PUT/DELETE /api/addresses/:id`, `PATCH /api/addresses/:id/default`; Bearer token phân quyền theo tài khoản, tự chọn địa chỉ mặc định |
+| Quên mật khẩu (fake API) | ✅ | `POST /api/auth/forgot-password`; token demo một lần, hạn 15 phút; không gửi email thật |
+| Đặt lại mật khẩu (fake API) | ✅ | `/reset-password`; API xác thực token, hash PBKDF2 và vô hiệu hóa token sau khi dùng |
 | Đánh giá sản phẩm | ✅ | Điểm sao trung bình, danh sách nhận xét, form gửi đánh giá lưu LocalStorage |
 | Xem nhanh sản phẩm (Quick View) | ✅ | Nút xem nhanh trên ProductCard, modal xem ảnh, chọn size và mua nhanh |
 | Hướng dẫn đo kích cỡ giày & bộ tính size tự động | ✅ | `SizeGuideModal`: tính size theo chiều dài chân + bảng quy đổi EU/US/UK/cm |
@@ -141,6 +141,10 @@ FE_Project/
 │   │
 │   ├── services/            # Truy xuất và xử lý dữ liệu
 │   │   ├── productService.js    # RTK Query endpoints gọi GET products / brands
+│   │   ├── authService.js       # Đăng ký, đăng nhập, hồ sơ và mật khẩu qua fake API
+│   │   ├── addressService.js    # Sổ địa chỉ qua fake API
+│   │   ├── apiConfig.js         # Cấu hình API base URL và MSW
+│   │   ├── mockApi.js           # Router và mock database chạy trong browser
 │   │   ├── cartService.js       # Tính tổng tiền, số lượng
 │   │   ├── couponService.js     # Kiểm tra và tính giảm giá mã voucher
 │   │   ├── orderService.js      # Lưu / đọc / cập nhật đơn hàng (LocalStorage)
@@ -211,7 +215,7 @@ Sau đó mở địa chỉ mà Vite hiển thị trên terminal — thông thư�
 | `npm run dev` | Dev server với hot-reload |
 | `npm run build` | Build bản production vào `dist/` |
 | `npm run preview` | Xem trước bản build production |
-| `npm test` | Kiểm tra Redux giỏ hàng, Fetch API, cache và lỗi response |
+| `npm test` | Kiểm tra giỏ hàng, Fetch API, cache, auth và fake API |
 
 ### Kiểm tra API và Redux trong 1 phút
 
@@ -224,7 +228,7 @@ Luồng dữ liệu: component → `useCatalog` → cache RTK Query → Fetch AP
 
 Thêm sản phẩm mới hoặc đổi đường dẫn ảnh trong `src/data/products.json` sẽ tự đồng bộ vào mock database LocalStorage khi API được gọi; không cần sửa `mockApi.js` hay tăng phiên bản catalog cho từng thay đổi. Ảnh đã PATCH trực tiếp qua API vẫn được giữ lại nếu khác với giá trị nguồn. Sản phẩm đã xóa qua API không tự được thêm lại.
 
-Để tự gửi request, mở `http://localhost:5173/dev/api-docs` và đăng nhập demo bằng `admin` / `12345`. Chọn endpoint mẫu hoặc nhập endpoint `/api/...`, chọn method, điền headers/body JSON rồi bấm **Gửi request**. Khi API Docs ghi thành công vào `/api/products`, cache RTK Query được làm mới; các tab sản phẩm đang mở cũng tự nhận dữ liệu mới. `GET /api/users` trả danh sách hồ sơ tài khoản demo đang lưu trong trình duyệt (id, tên, email, số điện thoại, ngày tạo); không trả password hoặc hash. Trang và API chỉ là công cụ demo phía frontend, không dùng để bảo vệ hay xử lý dữ liệu thật.
+Để tự gửi request, mở `http://localhost:5173/dev/api-docs` và đăng nhập công cụ bằng `admin` / `12345`. Dropdown có ví dụ cho các route/method hiện được mock; các ví dụ cần đăng nhập tự điền Bearer token của phiên hiện tại nếu có. Có thể sửa endpoint, headers và body JSON trước khi bấm **Gửi request**. Khi API Docs ghi thành công vào `/api/products`, cache RTK Query được làm mới. `GET /api/users` trả hồ sơ các tài khoản đã đăng ký đang lưu trong trình duyệt (id, tên, email, số điện thoại, ngày tạo); không trả password hoặc hash. Đây là công cụ demo phía frontend, không dùng để bảo vệ hay xử lý dữ liệu thật.
 
 ---
 

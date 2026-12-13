@@ -14,6 +14,7 @@ import { COUPONS } from './couponService.js';
 import { INITIAL_REVIEWS } from './reviewService.js';
 import { hashPassword, verifyPassword } from './authCrypto.js';
 import { STORAGE_KEYS } from '../utils/constants.js';
+import { isEmail, isPhone } from '../utils/validators.js';
 
 const DB_KEY = STORAGE_KEYS.MOCK_DB;
 const CATALOG_VERSION = 5;
@@ -51,7 +52,9 @@ function initDb() {
     notifications: [],
     coupons: clone(COUPONS),
     users: [],
+    addresses: {},
     authTokens: {},
+    resetTokens: {},
   };
   getStorage()?.setItem(DB_KEY, JSON.stringify(db));
   return db;
@@ -172,6 +175,22 @@ function loadDb() {
     migrated = true;
   }
   const users = Array.isArray(existing.users) ? existing.users : [];
+  if (
+    !existing.addresses ||
+    typeof existing.addresses !== 'object' ||
+    Array.isArray(existing.addresses)
+  ) {
+    existing.addresses = {};
+    migrated = true;
+  }
+  if (!existing.authTokens || typeof existing.authTokens !== 'object') {
+    existing.authTokens = {};
+    migrated = true;
+  }
+  if (!existing.resetTokens || typeof existing.resetTokens !== 'object') {
+    existing.resetTokens = {};
+    migrated = true;
+  }
   const legacyDemoUser = users.find((user) =>
     user.id === 'user-1' &&
     user.email?.toLowerCase() === 'user@example.com' &&
@@ -179,8 +198,10 @@ function loadDb() {
   );
   if (legacyDemoUser) {
     existing.users = users.filter((user) => user !== legacyDemoUser);
-    for (const [token, ownerId] of Object.entries(existing.authTokens || {})) {
-      if (ownerId === legacyDemoUser.id) delete existing.authTokens[token];
+    for (const [token, session] of Object.entries(existing.authTokens)) {
+      if ((typeof session === 'string' ? session : session?.userId) === legacyDemoUser.id) {
+        delete existing.authTokens[token];
+      }
     }
     migrated = true;
   }
@@ -247,6 +268,178 @@ async function router(method, path, params, body, headers, db) {
     const p = db.products.find((x) => x.id === id);
     return p ? clone(p) : null;
   };
+  const getAddressOwner = () => {
+    const token = (headers?.authorization || '').replace(/^Bearer\s+/i, '');
+    const session = db.authTokens[token];
+    const userId = typeof session === 'string' ? session : session?.userId;
+    if (!userId) return { response: error(401, 'Chưa đăng nhập.') };
+    if (session?.expiresAt && session.expiresAt <= Date.now()) {
+      delete db.authTokens[token];
+      saveDb(db);
+      return { response: error(401, 'Phiên đăng nhập đã hết hạn.') };
+    }
+    if (!db.users.some((user) => user.id === userId)) {
+      return { response: error(401, 'Người dùng không tồn tại.') };
+    }
+    return { userId };
+  };
+  const isValidAddress = (address) =>
+    address &&
+    typeof address.id === 'string' &&
+    typeof address.label === 'string' &&
+    typeof address.name === 'string' &&
+    typeof address.phone === 'string' &&
+    typeof address.address === 'string' &&
+    (address.isDefault === undefined || typeof address.isDefault === 'boolean');
+
+  const addressCollectionPath = path === '/api/addresses';
+  const addressMatch = path.match(/^\/api\/addresses\/([^/]+)(?:\/default)?$/);
+  if (
+    addressCollectionPath ||
+    addressMatch
+  ) {
+    const { userId, response: authError } = getAddressOwner();
+    if (authError) return authError;
+
+    if (!Object.hasOwn(db.addresses, userId)) {
+      const storage = getStorage();
+      const rawLegacyBooks = storage?.getItem(STORAGE_KEYS.ADDRESSES);
+      if (rawLegacyBooks) {
+        let legacyBooks;
+        try {
+          legacyBooks = JSON.parse(rawLegacyBooks);
+        } catch {
+          return error(500, 'Không đọc được sổ địa chỉ đã lưu.');
+        }
+        if (
+          !legacyBooks ||
+          typeof legacyBooks !== 'object' ||
+          Array.isArray(legacyBooks)
+        ) {
+          return error(500, 'Dữ liệu sổ địa chỉ không đúng định dạng.');
+        }
+        const legacyAddresses = legacyBooks[userId];
+        if (legacyAddresses !== undefined && !Array.isArray(legacyAddresses)) {
+          return error(500, 'Dữ liệu sổ địa chỉ không đúng định dạng.');
+        }
+        if (legacyAddresses?.some((address) => !isValidAddress(address))) {
+          return error(500, 'Dữ liệu sổ địa chỉ không đúng định dạng.');
+        }
+        if (legacyAddresses) {
+          db.addresses[userId] = clone(legacyAddresses);
+          if (db.addresses[userId].length) {
+            const defaultIndex = db.addresses[userId].findIndex((item) => item.isDefault);
+            db.addresses[userId] = db.addresses[userId].map((item, index) => ({
+              ...item,
+              isDefault: index === (defaultIndex < 0 ? 0 : defaultIndex),
+            }));
+          }
+          delete legacyBooks[userId];
+          storage.setItem(STORAGE_KEYS.ADDRESSES, JSON.stringify(legacyBooks));
+          saveDb(db);
+        }
+      }
+    }
+    const addresses = db.addresses[userId] ?? [];
+    if (addressCollectionPath && method === 'GET') {
+      return json(200, clone(addresses));
+    }
+    if (addressCollectionPath && method === 'POST') {
+      const { label, name, phone, address, isDefault } = body || {};
+      if (
+        typeof label !== 'string' || !label.trim() ||
+        typeof name !== 'string' || !name.trim() ||
+        typeof phone !== 'string' || !isPhone(phone.trim()) ||
+        typeof address !== 'string' || !address.trim() ||
+        (isDefault !== undefined && typeof isDefault !== 'boolean')
+      ) {
+        return error(422, 'Nhãn, họ tên, số điện thoại hợp lệ và địa chỉ là bắt buộc.');
+      }
+      const savedAddress = {
+        id: `address-${crypto.randomUUID()}`,
+        label: label.trim(),
+        name: name.trim(),
+        phone: phone.trim(),
+        address: address.trim(),
+        isDefault: addresses.length === 0 || isDefault === true,
+      };
+      db.addresses[userId] = [
+        ...(savedAddress.isDefault
+          ? addresses.map((item) => ({ ...item, isDefault: false }))
+          : addresses),
+        savedAddress,
+      ];
+      saveDb(db);
+      return json(201, clone(db.addresses[userId]));
+    }
+    if (!addressMatch) return error(405, 'Method không được hỗ trợ.');
+
+    let addressId;
+    try {
+      addressId = decodeURIComponent(addressMatch[1]);
+    } catch {
+      return error(400, 'ID địa chỉ không hợp lệ.');
+    }
+    const addressIndex = addresses.findIndex((item) => item.id === addressId);
+    if (addressIndex < 0) return error(404, 'Không tìm thấy địa chỉ.');
+
+    if (addressMatch[0].endsWith('/default') && method === 'PATCH') {
+      db.addresses[userId] = addresses.map((item) => ({
+        ...item,
+        isDefault: item.id === addressId,
+      }));
+      saveDb(db);
+      return json(200, clone(db.addresses[userId]));
+    }
+    if (!addressMatch[0].endsWith('/default') && method === 'PUT') {
+      const { label, name, phone, address, isDefault } = body || {};
+      if (
+        typeof label !== 'string' || !label.trim() ||
+        typeof name !== 'string' || !name.trim() ||
+        typeof phone !== 'string' || !isPhone(phone.trim()) ||
+        typeof address !== 'string' || !address.trim() ||
+        (isDefault !== undefined && typeof isDefault !== 'boolean')
+      ) {
+        return error(422, 'Nhãn, họ tên, số điện thoại hợp lệ và địa chỉ là bắt buộc.');
+      }
+      const updatedAddress = {
+        ...addresses[addressIndex],
+        label: label.trim(),
+        name: name.trim(),
+        phone: phone.trim(),
+        address: address.trim(),
+        ...(isDefault === undefined ? {} : { isDefault }),
+      };
+      db.addresses[userId] = addresses.map((item) =>
+        item.id === addressId ? updatedAddress : item
+      );
+      if (isDefault === true) {
+        db.addresses[userId] = db.addresses[userId].map((item) => ({
+          ...item,
+          isDefault: item.id === addressId,
+        }));
+      } else if (isDefault === false && addresses[addressIndex].isDefault) {
+        const nextDefault = db.addresses[userId].find((item) => item.id !== addressId);
+        if (nextDefault) {
+          nextDefault.isDefault = true;
+        } else {
+          db.addresses[userId][addressIndex].isDefault = true;
+        }
+      }
+      saveDb(db);
+      return json(200, clone(db.addresses[userId]));
+    }
+    if (!addressMatch[0].endsWith('/default') && method === 'DELETE') {
+      const removedDefault = addresses[addressIndex].isDefault;
+      db.addresses[userId] = addresses.filter((item) => item.id !== addressId);
+      if (removedDefault && db.addresses[userId].length) {
+        db.addresses[userId][0].isDefault = true;
+      }
+      saveDb(db);
+      return json(200, clone(db.addresses[userId]));
+    }
+    return error(405, 'Method không được hỗ trợ.');
+  }
 
   if (path === '/api/users' && method === 'GET') {
     const rawAccounts = getStorage()?.getItem(STORAGE_KEYS.ACCOUNTS);
@@ -327,7 +520,11 @@ async function router(method, path, params, body, headers, db) {
     ].filter(Boolean));
     const deletedIds = new Set(matchingDbUsers.map((user) => user.id));
     db.users = dbUsers.filter((user) => !deletedIds.has(user.id));
-    for (const [token, ownerId] of Object.entries(db.authTokens || {})) {
+    for (const deletedId of deletedIds) {
+      delete db.addresses[deletedId];
+    }
+    for (const [token, session] of Object.entries(db.authTokens || {})) {
+      const ownerId = typeof session === 'string' ? session : session?.userId;
       if (deletedIds.has(ownerId)) delete db.authTokens[token];
     }
 
@@ -351,11 +548,17 @@ async function router(method, path, params, body, headers, db) {
       ? await verifyPassword(password, user.auth)
       : user?.password === password;
     if (!user || !validPassword) return error(401, 'Email hoặc mật khẩu không đúng.');
-    const token = 'mock-token-' + user.id + '-' + Date.now();
-    db.authTokens[token] = user.id;
+    if (!user.auth) {
+      user.auth = await hashPassword(password);
+      delete user.password;
+    }
+    const token = `mock-token-${crypto.randomUUID()}`;
+    const expiresAt = Date.now() + 7 * 24 * 60 * 60 * 1000;
+    db.authTokens[token] = { userId: user.id, expiresAt };
     saveDb(db);
     return json(200, {
       token,
+      expiresAt,
       user: { id: user.id, email: user.email, name: user.name, phone: user.phone, role: user.role },
     });
   }
@@ -397,11 +600,266 @@ async function router(method, path, params, body, headers, db) {
 
   if (path === '/api/auth/me' && method === 'GET') {
     const token = (headers?.authorization || '').replace(/^Bearer\s+/i, '');
-    const userId = db.authTokens[token];
+    const session = db.authTokens[token];
+    const userId = typeof session === 'string' ? session : session?.userId;
     if (!userId) return error(401, 'Chưa đăng nhập.');
+    if (session?.expiresAt && session.expiresAt <= Date.now()) {
+      delete db.authTokens[token];
+      saveDb(db);
+      return error(401, 'Phiên đăng nhập đã hết hạn.');
+    }
     const user = db.users.find((u) => u.id === userId);
     if (!user) return error(401, 'Người dùng không tồn tại.');
-    return json(200, { id: user.id, email: user.email, name: user.name, phone: user.phone, role: user.role });
+    const accounts = JSON.parse(getStorage()?.getItem(STORAGE_KEYS.ACCOUNTS) || '[]');
+    const account = Array.isArray(accounts)
+      ? accounts.find((item) => item.id === user.id)
+      : null;
+    return json(200, {
+      id: user.id,
+      email: account?.email || user.email,
+      name: account?.name || user.name,
+      phone: account?.phone || user.phone,
+      role: user.role,
+    });
+  }
+
+  if (path === '/api/auth/profile' && method === 'PUT') {
+    const token = (headers?.authorization || '').replace(/^Bearer\s+/i, '');
+    const session = db.authTokens[token];
+    const userId = typeof session === 'string' ? session : session?.userId;
+    if (!userId) return error(401, 'Chưa đăng nhập.');
+    if (session?.expiresAt && session.expiresAt <= Date.now()) {
+      delete db.authTokens[token];
+      saveDb(db);
+      return error(401, 'Phiên đăng nhập đã hết hạn.');
+    }
+
+    const user = db.users.find((item) => item.id === userId);
+    if (!user) return error(404, 'Không tìm thấy tài khoản.');
+
+    const { name, email, phone } = body || {};
+    if (
+      typeof name !== 'string' || !name.trim() ||
+      typeof email !== 'string' || !isEmail(email.trim()) ||
+      (phone !== undefined && typeof phone !== 'string')
+    ) {
+      return error(422, 'Họ tên và email hợp lệ là bắt buộc.');
+    }
+    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedPhone = typeof phone === 'string' ? phone.trim() : '';
+    if (normalizedPhone && !isPhone(normalizedPhone)) {
+      return error(422, 'Số điện thoại gồm 10 chữ số, bắt đầu bằng 0.');
+    }
+    if (db.users.some((item) =>
+      item.id !== user.id && item.email.toLowerCase() === normalizedEmail
+    )) {
+      return error(409, 'Email này đã được sử dụng bởi tài khoản khác.');
+    }
+
+    let accounts;
+    try {
+      accounts = JSON.parse(getStorage()?.getItem(STORAGE_KEYS.ACCOUNTS) || '[]');
+    } catch {
+      return error(500, 'Không đọc được dữ liệu tài khoản.');
+    }
+    if (
+      !Array.isArray(accounts) ||
+      accounts.some((account) =>
+        !account ||
+        typeof account.id !== 'string' ||
+        typeof account.email !== 'string'
+      )
+    ) {
+      return error(500, 'Dữ liệu tài khoản không đúng định dạng.');
+    }
+    if (accounts.some((account) =>
+      account.id !== user.id && account.email.toLowerCase() === normalizedEmail
+    )) {
+      return error(409, 'Email này đã được sử dụng bởi tài khoản khác.');
+    }
+
+    const localAccount = accounts.find((account) => account.id === user.id);
+    user.name = name.trim();
+    user.email = normalizedEmail;
+    user.phone = normalizedPhone;
+    if (localAccount) {
+      localAccount.name = user.name;
+      localAccount.email = user.email;
+      localAccount.phone = user.phone;
+    }
+
+    getStorage()?.setItem(STORAGE_KEYS.ACCOUNTS, JSON.stringify(accounts));
+    saveDb(db);
+    return json(200, {
+      user: {
+        id: user.id,
+        name: user.name,
+        email: user.email,
+        phone: user.phone,
+        role: user.role,
+      },
+    });
+  }
+
+  if (path === '/api/auth/change-password' && method === 'POST') {
+    const token = (headers?.authorization || '').replace(/^Bearer\s+/i, '');
+    const session = db.authTokens[token];
+    const userId = typeof session === 'string' ? session : session?.userId;
+    if (!userId) return error(401, 'Chưa đăng nhập.');
+    if (session?.expiresAt && session.expiresAt <= Date.now()) {
+      delete db.authTokens[token];
+      saveDb(db);
+      return error(401, 'Phiên đăng nhập đã hết hạn.');
+    }
+
+    const { currentPassword, newPassword, logoutAfterChange = false } = body || {};
+    if (typeof newPassword !== 'string' || newPassword.length < 6) {
+      return error(422, 'Mật khẩu mới cần ít nhất 6 ký tự.');
+    }
+    if (typeof currentPassword !== 'string' || !currentPassword) {
+      return error(422, 'Vui lòng nhập mật khẩu hiện tại.');
+    }
+    const user = db.users.find((item) => item.id === userId);
+    const validPassword = user?.auth
+      ? await verifyPassword(currentPassword, user.auth)
+      : user?.password === currentPassword;
+    if (!user || !validPassword) return error(401, 'Mật khẩu hiện tại không đúng.');
+    if (
+      currentPassword === newPassword ||
+      (user.auth && await verifyPassword(newPassword, user.auth))
+    ) {
+      return error(422, 'Mật khẩu mới không được giống mật khẩu hiện tại.');
+    }
+
+    let accounts;
+    try {
+      accounts = JSON.parse(getStorage()?.getItem(STORAGE_KEYS.ACCOUNTS) || '[]');
+    } catch {
+      return error(500, 'Không đọc được dữ liệu tài khoản.');
+    }
+    if (
+      !Array.isArray(accounts) ||
+      accounts.some((account) =>
+        !account ||
+        typeof account.id !== 'string' ||
+        typeof account.email !== 'string'
+      )
+    ) {
+      return error(500, 'Dữ liệu tài khoản không đúng định dạng.');
+    }
+
+    const auth = await hashPassword(newPassword);
+    user.auth = auth;
+    delete user.password;
+    for (const account of accounts) {
+      if (account.id === user.id) account.auth = auth;
+    }
+    for (const [otherToken, otherSession] of Object.entries(db.authTokens)) {
+      const ownerId = typeof otherSession === 'string' ? otherSession : otherSession?.userId;
+      if (
+        ownerId === user.id &&
+        (logoutAfterChange || otherToken !== token)
+      ) {
+        delete db.authTokens[otherToken];
+      }
+    }
+
+    getStorage()?.setItem(STORAGE_KEYS.ACCOUNTS, JSON.stringify(accounts));
+    saveDb(db);
+    return json(200, { updated: true });
+  }
+
+  if (path === '/api/auth/forgot-password' && method === 'POST') {
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    if (!email) return error(422, 'Email không hợp lệ.');
+
+    const user = db.users.find((item) => item.email.toLowerCase() === email);
+    const result = { message: 'Nếu email tồn tại, hướng dẫn đặt lại mật khẩu sẽ được gửi.' };
+    if (!user) return json(200, result);
+
+    for (const [hash, record] of Object.entries(db.resetTokens || {})) {
+      if (record.userId === user.id) delete db.resetTokens[hash];
+    }
+    const bytes = crypto.getRandomValues(new Uint8Array(32));
+    const resetToken = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    const tokenHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(resetToken));
+    const tokenKey = Array.from(new Uint8Array(tokenHash), (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('');
+    const expiresAt = Date.now() + 15 * 60 * 1000;
+    db.resetTokens[tokenKey] = { userId: user.id, expiresAt };
+    saveDb(db);
+
+    return json(200, {
+      ...result,
+      resetToken,
+      expiresAt,
+      delivery: 'mock',
+    });
+  }
+
+  if (path === '/api/auth/validate-reset-token' && method === 'POST') {
+    const token = typeof body?.token === 'string' ? body.token : '';
+    if (!token) return error(400, 'Token không hợp lệ hoặc đã hết hạn.');
+    const tokenHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+    const tokenKey = Array.from(new Uint8Array(tokenHash), (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('');
+    const record = db.resetTokens[tokenKey];
+    const userExists = record && db.users.some((user) => user.id === record.userId);
+    if (!record || record.expiresAt <= Date.now() || !userExists) {
+      if (record) delete db.resetTokens[tokenKey];
+      saveDb(db);
+      return error(400, 'Token không hợp lệ hoặc đã hết hạn.');
+    }
+    return json(200, { valid: true, expiresAt: record.expiresAt });
+  }
+
+  if (path === '/api/auth/reset-password' && method === 'POST') {
+    const { token, newPassword } = body || {};
+    if (typeof newPassword !== 'string' || newPassword.length < 6) {
+      return error(422, 'Mật khẩu mới cần ít nhất 6 ký tự.');
+    }
+    if (typeof token !== 'string' || !token) {
+      return error(400, 'Token không hợp lệ hoặc đã hết hạn.');
+    }
+    const tokenHash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+    const tokenKey = Array.from(new Uint8Array(tokenHash), (byte) =>
+      byte.toString(16).padStart(2, '0')
+    ).join('');
+    const record = db.resetTokens[tokenKey];
+    const user = record && db.users.find((item) => item.id === record.userId);
+    if (!record || record.expiresAt <= Date.now() || !user) {
+      if (record) delete db.resetTokens[tokenKey];
+      saveDb(db);
+      return error(400, 'Token không hợp lệ hoặc đã hết hạn.');
+    }
+
+    let accounts;
+    try {
+      accounts = JSON.parse(getStorage()?.getItem(STORAGE_KEYS.ACCOUNTS) || '[]');
+    } catch {
+      return error(500, 'Không đọc được dữ liệu tài khoản.');
+    }
+    if (!Array.isArray(accounts)) return error(500, 'Dữ liệu tài khoản không đúng định dạng.');
+
+    const auth = await hashPassword(newPassword);
+    user.auth = auth;
+    delete user.password;
+    for (const account of accounts) {
+      if (account.id === user.id) account.auth = auth;
+    }
+    for (const [key, session] of Object.entries(db.resetTokens)) {
+      if (session.userId === user.id) delete db.resetTokens[key];
+    }
+    for (const [key, session] of Object.entries(db.authTokens)) {
+      const ownerId = typeof session === 'string' ? session : session?.userId;
+      if (ownerId === user.id) delete db.authTokens[key];
+    }
+
+    getStorage()?.setItem(STORAGE_KEYS.ACCOUNTS, JSON.stringify(accounts));
+    saveDb(db);
+    return json(200, { updated: true });
   }
 
   /* ─── PRODUCTS ────────────────────────────────────────────────── */

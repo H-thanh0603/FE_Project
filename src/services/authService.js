@@ -1,15 +1,9 @@
 /**
- * Dịch vụ xác thực mô phỏng — quản lý session token, reset token, tài khoản.
- *
- * Token: JWT-like string giả lập với { userId, email, expiresAt } base64-encoded.
- * Reset token: { token, email, expiresAt } cho luồng quên mật khẩu.
- * Account storage: thêm hash + salt vào object tài khoản.
- *
- * Session và bản tương thích đăng nhập lưu trong (local|session)Storage tuỳ "remember".
- * Đăng ký gửi request qua fake API; các luồng auth còn lại hiện vẫn chạy phía client.
+ * Dịch vụ xác thực mô phỏng — mọi thao tác auth gọi fake API qua Fetch.
+ * Session token và bản tương thích tài khoản được lưu trong Storage phía trình duyệt.
  */
 
-import { hashPassword, verifyPassword } from './authCrypto.js';
+import { hashPassword } from './authCrypto.js';
 import { STORAGE_KEYS } from '../utils/constants.js';
 import { getApiBaseUrl } from './apiConfig.js';
 
@@ -51,33 +45,30 @@ function remove(key) {
 /* ─── Token ────────────────────────────────────────────────────── */
 
 const TOKEN_KEY = 'shoe_store_session';
-const RESET_TOKEN_KEY = 'shoe_store_reset_tokens';
-
-function createToken(user, remember) {
-  const payload = {
-    userId: user.id,
-    email: user.email,
-    expiresAt: Date.now() + 7 * 24 * 60 * 60 * 1000, // 7 ngày
-  };
-  const token = btoa(JSON.stringify(payload));
-  save(TOKEN_KEY, { token }, remember);
-  return { token, expiresAt: payload.expiresAt };
+async function postAuth(path, body) {
+  const response = await fetch(`${getApiBaseUrl()}auth/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    data = {};
+  }
+  return { response, data };
 }
 
-export function validateToken() {
-  try {
-    const stored = load(TOKEN_KEY);
-    if (!stored?.token) return null;
-    const payload = JSON.parse(atob(stored.token));
-    if (payload.expiresAt < Date.now()) {
-      remove(TOKEN_KEY);
-      return null;
-    }
-    return payload;
-  } catch {
-    remove(TOKEN_KEY);
-    return null;
-  }
+function storeSession(data, remember) {
+  const expiresAt = data.expiresAt || Date.now() + 7 * 24 * 60 * 60 * 1000;
+  save(TOKEN_KEY, {
+    token: data.token,
+    userId: data.user.id,
+    email: data.user.email,
+    expiresAt,
+    user: data.user,
+  }, remember);
 }
 
 export function clearSession() {
@@ -117,29 +108,58 @@ export function removeLegacyDemoAccount() {
  */
 export async function login({ email, password, remember = true }) {
   const normalized = email.trim().toLowerCase();
-  const accounts = loadAccounts();
-
   if (!password) {
     return { ok: false, error: 'Vui lòng nhập mật khẩu.' };
   }
 
-  if (accounts.length === 0) {
-    return { ok: false, error: 'Chưa có tài khoản nào. Hãy đăng ký trước.' };
+  const { response, data } = await postAuth('login', {
+    email: normalized,
+    password,
+  });
+  if (!response.ok) {
+    return { ok: false, error: data?.error || 'Email hoặc mật khẩu không đúng.' };
   }
 
-  const found = accounts.find((a) => a.email.toLowerCase() === normalized);
-  if (!found) {
-    return { ok: false, error: 'Email chưa được đăng ký.' };
+  if (!data?.token || !data?.user?.id || !data?.user?.email) {
+    throw new Error('Phản hồi đăng nhập từ fake API không hợp lệ.');
   }
-
-  const valid = await verifyPassword(password, found.auth);
-  if (!valid) {
-    return { ok: false, error: 'Mật khẩu không đúng.' };
-  }
-
-  const user = { id: found.id, name: found.name, email: found.email, phone: found.phone };
-  createToken(user, remember);
+  const user = {
+    id: data.user.id,
+    name: data.user.name || '',
+    email: data.user.email,
+    phone: data.user.phone || '',
+    ...(data.user.role ? { role: data.user.role } : {}),
+  };
+  storeSession({ ...data, user }, remember);
   return { ok: true, user };
+}
+
+export async function getCurrentUser() {
+  const session = load(TOKEN_KEY);
+  if (!session?.token || (session.expiresAt && session.expiresAt <= Date.now())) {
+    clearSession();
+    return null;
+  }
+
+  const response = await fetch(`${getApiBaseUrl()}auth/me`, {
+    headers: { Authorization: `Bearer ${session.token}` },
+  });
+  if (!response.ok) {
+    clearSession();
+    return null;
+  }
+
+  const data = await response.json();
+  if (!data?.id || !data?.email) {
+    throw new Error('Phản hồi người dùng từ fake API không hợp lệ.');
+  }
+  return {
+    id: data.id,
+    name: data.name || '',
+    email: data.email,
+    phone: data.phone || '',
+    ...(data.role ? { role: data.role } : {}),
+  };
 }
 
 /**
@@ -153,17 +173,12 @@ export async function register({ name, email, phone, password }) {
     return { ok: false, error: 'Vui lòng nhập mật khẩu.' };
   }
 
-  const response = await fetch(`${getApiBaseUrl()}auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      name: name.trim(),
-      email: normalized,
-      phone: phone?.trim() || '',
-      password,
-    }),
+  const { response, data } = await postAuth('register', {
+    name: name.trim(),
+    email: normalized,
+    phone: phone?.trim() || '',
+    password,
   });
-  const data = await response.json();
 
   if (!response.ok) {
     return {
@@ -199,136 +214,104 @@ export async function register({ name, email, phone, password }) {
 /**
  * Đổi mật khẩu: kiểm tra mật cũ, lưu hash+salt mới.
  */
-export async function changePassword({ email, currentPassword, newPassword }) {
-  const normalized = email.trim().toLowerCase();
-  const accounts = loadAccounts();
-  const idx = accounts.findIndex((a) => a.email.toLowerCase() === normalized);
+export async function changePassword({ currentPassword, newPassword, logoutAfterChange = false }) {
+  const session = load(TOKEN_KEY);
+  if (!session?.token) return { ok: false, error: 'Phiên đăng nhập không hợp lệ. Vui lòng đăng nhập lại.' };
 
-  if (idx === -1) {
-    return { ok: false, error: 'Không tìm thấy tài khoản.' };
+  const response = await fetch(`${getApiBaseUrl()}auth/change-password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.token}`,
+    },
+    body: JSON.stringify({ currentPassword, newPassword, logoutAfterChange }),
+  });
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    data = {};
   }
-
-  const account = accounts[idx];
-  const valid = await verifyPassword(currentPassword, account.auth);
-  if (!valid) {
-    return { ok: false, error: 'Mật khẩu hiện tại không đúng.' };
+  if (!response.ok) {
+    return { ok: false, error: data?.error || 'Không thể đổi mật khẩu.' };
   }
-
-  const newAuth = await hashPassword(newPassword);
-  accounts[idx] = { ...account, auth: newAuth };
-  saveAccounts(accounts);
   return { ok: true };
 }
 
 /* ─── Reset password ───────────────────────────────────────────── */
 
-/**
- * Tạo reset token cho email, lưu vào localStorage.
- */
-export function createResetToken(email) {
-  const normalized = email.trim().toLowerCase();
-  const accounts = loadAccounts();
-  const found = accounts.find((a) => a.email.toLowerCase() === normalized);
-  if (!found) return null;
-
-  const tokens = load(RESET_TOKEN_KEY, []);
-  const token = btoa(JSON.stringify({
-    email: normalized,
-    tokenId: crypto.randomUUID(),
-    expiresAt: Date.now() + 60 * 60 * 1000, // 1 giờ
-  }));
-  save(RESET_TOKEN_KEY, [...tokens.filter((t) => {
-    try {
-      const p = JSON.parse(atob(t));
-      return p.email !== normalized;
-    } catch { return false; }
-  }), token]);
-  return token;
-}
-
-/**
- * Xác thực reset token.
- */
-export function validateResetToken(token) {
-  try {
-    const payload = JSON.parse(atob(token));
-    if (payload.expiresAt < Date.now()) return null;
-    const tokens = load(RESET_TOKEN_KEY, []);
-    if (!tokens.includes(token)) return null;
-    return payload;
-  } catch {
-    return null;
+export async function requestPasswordReset(email) {
+  const { response, data } = await postAuth('forgot-password', {
+    email: email.trim().toLowerCase(),
+  });
+  if (!response.ok) {
+    return { ok: false, error: data?.error || 'Không thể xử lý yêu cầu.' };
   }
+  return { ok: true, resetToken: data.resetToken || null };
 }
 
-/**
- * Đặt lại mật khẩu dùng reset token.
- */
+export async function validateResetToken(token) {
+  if (!token) return { ok: false, error: 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.' };
+  const { response, data } = await postAuth('validate-reset-token', { token });
+  if (!response.ok) {
+    return { ok: false, error: data?.error || 'Liên kết đặt lại mật khẩu không hợp lệ hoặc đã hết hạn.' };
+  }
+  return { ok: true, expiresAt: data.expiresAt };
+}
+
 export async function resetPassword({ token, newPassword }) {
-  const payload = validateResetToken(token);
-  if (!payload) {
-    return { ok: false, error: 'Token không hợp lệ hoặc đã hết hạn.' };
+  const { response, data } = await postAuth('reset-password', { token, newPassword });
+  if (!response.ok) {
+    return { ok: false, error: data?.error || 'Không thể đặt lại mật khẩu.' };
   }
-
-  const accounts = loadAccounts();
-  const idx = accounts.findIndex((a) => a.email.toLowerCase() === payload.email);
-  if (idx === -1) {
-    return { ok: false, error: 'Không tìm thấy tài khoản.' };
-  }
-
-  const newAuth = await hashPassword(newPassword);
-  accounts[idx] = { ...accounts[idx], auth: newAuth };
-  saveAccounts(accounts);
-
-  // Xoá token đã dùng
-  const tokens = load(RESET_TOKEN_KEY, []);
-  save(RESET_TOKEN_KEY, tokens.filter((t) => t !== token));
-
   return { ok: true };
 }
 
 /* ─── Profile update ───────────────────────────────────────────── */
 
-export function updateProfileInfo({ currentEmail, name, email, phone }) {
-  const normalized = currentEmail.trim().toLowerCase();
-  const accounts = loadAccounts();
-  const idx = accounts.findIndex((a) => a.email.toLowerCase() === normalized);
+export async function updateProfileInfo({ name, email, phone }) {
+  const session = load(TOKEN_KEY);
+  if (!session?.token) return { ok: false, error: 'Chưa đăng nhập.' };
 
-  if (idx === -1) return { ok: false, error: 'Không tìm thấy tài khoản.' };
-
-  const newEmail = email.trim().toLowerCase();
-
-  // Kiểm tra email mới không trùng tài khoản khác
-  if (newEmail !== normalized &&
-      accounts.some((a, i) => i !== idx && a.email.toLowerCase() === newEmail)) {
-    return { ok: false, error: 'Email này đã được sử dụng bởi tài khoản khác.' };
+  const response = await fetch(`${getApiBaseUrl()}auth/profile`, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${session.token}`,
+    },
+    body: JSON.stringify({
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      phone: phone?.trim() || '',
+    }),
+  });
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    data = {};
+  }
+  if (!response.ok) {
+    return { ok: false, error: data?.error || 'Không thể cập nhật hồ sơ.' };
+  }
+  if (!data?.user?.id || !data.user.email) {
+    throw new Error('Phản hồi cập nhật hồ sơ từ fake API không hợp lệ.');
   }
 
-  accounts[idx] = {
-    ...accounts[idx],
-    name: name.trim(),
-    email: newEmail,
-    phone: phone?.trim() || '',
-  };
-  saveAccounts(accounts);
-
   const user = {
-    id: accounts[idx].id,
-    name: accounts[idx].name,
-    email: accounts[idx].email,
-    phone: accounts[idx].phone,
+    id: data.user.id,
+    name: data.user.name || '',
+    email: data.user.email,
+    phone: data.user.phone || '',
+    ...(data.user.role ? { role: data.user.role } : {}),
   };
-
-  // Cập nhật token payload
-  try {
-    const stored = load(TOKEN_KEY);
-    if (stored?.token) {
-      const payload = JSON.parse(atob(stored.token));
-      payload.email = newEmail;
-      stored.token = btoa(JSON.stringify(payload));
-      save(TOKEN_KEY, stored, true);
-    }
-  } catch { /* ignore */ }
+  const storedSession = load(TOKEN_KEY);
+  if (storedSession?.token) {
+    const remember = Boolean(getLocalStorage()?.getItem(TOKEN_KEY));
+    storedSession.email = user.email;
+    storedSession.user = user;
+    save(TOKEN_KEY, storedSession, remember);
+  }
 
   return { ok: true, user };
 }

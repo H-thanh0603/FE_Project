@@ -17,13 +17,22 @@ function createEmptyForm(user) {
 export default function Addresses() {
   useDocumentTitle('Sổ địa chỉ');
   const { user } = useAuth();
-  const { addresses, addAddress, updateAddress, deleteAddress, setDefaultAddress } =
-    useAddresses();
+  const {
+    addresses,
+    loading,
+    error: loadError,
+    reloadAddresses,
+    addAddress,
+    updateAddress,
+    deleteAddress,
+    setDefaultAddress,
+  } = useAddresses();
   const [form, setForm] = useState(() => createEmptyForm(user));
   const [editingId, setEditingId] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
+  const [isSaving, setIsSaving] = useState(false);
 
   const setField = (field) => (event) => {
     setForm((previous) => ({ ...previous, [field]: event.target.value }));
@@ -49,7 +58,7 @@ export default function Addresses() {
     setMessage('');
   };
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
     if (!isNotEmpty(form.label) || !isNotEmpty(form.name) || !isNotEmpty(form.address)) {
       setError('Vui lòng nhập nhãn, họ tên người nhận và địa chỉ.');
@@ -67,23 +76,52 @@ export default function Addresses() {
       address: form.address.trim(),
     };
 
-    if (editingId) {
-      updateAddress(editingId, savedAddress);
-      setMessage('Đã cập nhật địa chỉ.');
-    } else {
-      addAddress(savedAddress);
-      setMessage('Đã thêm địa chỉ.');
+    setIsSaving(true);
+    try {
+      if (editingId) {
+        await updateAddress(editingId, savedAddress);
+        setMessage('Đã cập nhật địa chỉ.');
+      } else {
+        await addAddress(savedAddress);
+        setMessage('Đã thêm địa chỉ.');
+      }
+      setForm(createEmptyForm(user));
+      setEditingId(null);
+      setError('');
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setIsSaving(false);
     }
-    setForm(createEmptyForm(user));
-    setEditingId(null);
-    setError('');
   };
 
-  const handleDelete = (addressId) => {
-    deleteAddress(addressId);
-    setConfirmDeleteId(null);
-    if (editingId === addressId) resetForm();
-    setMessage('Đã xóa địa chỉ.');
+  const handleDelete = async (addressId) => {
+    setIsSaving(true);
+    setError('');
+    try {
+      await deleteAddress(addressId);
+      setConfirmDeleteId(null);
+      if (editingId === addressId) resetForm();
+      setMessage('Đã xóa địa chỉ.');
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleSetDefault = async (addressId) => {
+    setIsSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      await setDefaultAddress(addressId);
+      setMessage('Đã cập nhật địa chỉ mặc định.');
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   if (!user) {
@@ -115,7 +153,18 @@ export default function Addresses() {
           <Link to="/checkout" className="btn btn--outline">Thanh toán</Link>
         </div>
 
-        {addresses.length === 0 ? (
+        {loadError && (
+          <div className="form-error" role="alert">
+            <p>{loadError}</p>
+            <button type="button" className="address-text-button" onClick={reloadAddresses}>
+              Thử tải lại
+            </button>
+          </div>
+        )}
+
+        {loading ? (
+          <p className="page-note" role="status">Đang tải sổ địa chỉ...</p>
+        ) : addresses.length === 0 ? (
           <div className="empty-state">
             <span className="icon">location_on</span>
             <p>Bạn chưa lưu địa chỉ giao hàng nào.</p>
@@ -134,7 +183,8 @@ export default function Addresses() {
                       <button
                         type="button"
                         className="address-text-button"
-                        onClick={() => setDefaultAddress(address.id)}
+                        onClick={() => handleSetDefault(address.id)}
+                        disabled={isSaving}
                       >
                         Đặt làm mặc định
                       </button>
@@ -143,6 +193,7 @@ export default function Addresses() {
                       type="button"
                       className="address-text-button"
                       onClick={() => handleEdit(address)}
+                      disabled={isSaving}
                     >
                       Sửa
                     </button>
@@ -150,6 +201,7 @@ export default function Addresses() {
                       type="button"
                       className="address-text-button address-text-button--danger"
                       onClick={() => setConfirmDeleteId(address.id)}
+                      disabled={isSaving}
                     >
                       Xóa
                     </button>
@@ -164,6 +216,7 @@ export default function Addresses() {
                       type="button"
                       className="address-text-button address-text-button--danger"
                       onClick={() => handleDelete(address.id)}
+                      disabled={isSaving}
                     >
                       Xác nhận
                     </button>
@@ -171,6 +224,7 @@ export default function Addresses() {
                       type="button"
                       className="address-text-button"
                       onClick={() => setConfirmDeleteId(null)}
+                      disabled={isSaving}
                     >
                       Hủy
                     </button>
@@ -198,6 +252,7 @@ export default function Addresses() {
                 placeholder="Nhà riêng, văn phòng..."
                 value={form.label}
                 onChange={setField('label')}
+                disabled={isSaving}
               />
             </label>
             <label htmlFor="address-name">
@@ -208,6 +263,7 @@ export default function Addresses() {
                 autoComplete="name"
                 value={form.name}
                 onChange={setField('name')}
+                disabled={isSaving}
               />
             </label>
             <label htmlFor="address-phone">
@@ -219,6 +275,7 @@ export default function Addresses() {
                 autoComplete="tel"
                 value={form.phone}
                 onChange={setField('phone')}
+                disabled={isSaving}
               />
             </label>
             <label htmlFor="address-full">
@@ -231,6 +288,7 @@ export default function Addresses() {
                 value={form.address}
                 onChange={setField('address')}
                 rows={3}
+                disabled={isSaving}
               />
             </label>
 
@@ -238,11 +296,11 @@ export default function Addresses() {
             {message && <p className="profile-success" role="status">{message}</p>}
 
             <div className="address-form-actions">
-              <button type="submit" className="btn btn--red">
-                {editingId ? 'Lưu địa chỉ' : 'Thêm địa chỉ'}
+              <button type="submit" className="btn btn--red" disabled={isSaving || loading}>
+                {isSaving ? 'Đang lưu...' : editingId ? 'Lưu địa chỉ' : 'Thêm địa chỉ'}
               </button>
               {editingId && (
-                <button type="button" className="btn btn--outline" onClick={resetForm}>
+                <button type="button" className="btn btn--outline" onClick={resetForm} disabled={isSaving}>
                   Hủy chỉnh sửa
                 </button>
               )}

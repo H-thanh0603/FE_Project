@@ -234,13 +234,12 @@ test('DELETE user xóa tài khoản, bản ghi mock và token liên quan', async
     assert.equal(deleted.status, 200);
     assert.deepEqual(deleted.data, { deleted: true, id: userId });
 
-    const { login: loginWithLocalAuth } =
-      await vite.ssrLoadModule('/src/services/authService.js');
-    const localLogin = await loginWithLocalAuth({
-      email: registered.data.email,
-      password: 'password123',
+    const apiLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: registered.data.email, password: 'password123' },
     });
-    assert.equal(localLogin.ok, false);
+    assert.equal(apiLogin.status, 401);
 
     const users = await request({ method: 'GET', url: '/api/users' });
     assert.deepEqual(users.data, []);
@@ -254,6 +253,204 @@ test('DELETE user xóa tài khoản, bản ghi mock và token liên quan', async
       url: `/api/users/${userId}`,
     });
     assert.equal(missing.status, 404);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('fake API sổ địa chỉ xác thực, cô lập theo tài khoản và giữ một địa chỉ mặc định', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const firstUser = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: { name: 'Nguyễn A', email: 'a@example.com', password: 'password123' },
+    });
+    const secondUser = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: { name: 'Nguyễn B', email: 'b@example.com', password: 'password123' },
+    });
+    const firstLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'a@example.com', password: 'password123' },
+    });
+    const secondLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'b@example.com', password: 'password123' },
+    });
+    const firstHeaders = { authorization: `Bearer ${firstLogin.data.token}` };
+    const secondHeaders = { authorization: `Bearer ${secondLogin.data.token}` };
+
+    const unauthorized = await request({ method: 'GET', url: '/api/addresses' });
+    assert.equal(unauthorized.status, 401);
+
+    const firstAddress = await request({
+      method: 'POST',
+      url: '/api/addresses',
+      headers: firstHeaders,
+      body: {
+        label: 'Nhà riêng',
+        name: 'Nguyễn A',
+        phone: '0987654321',
+        address: 'Địa chỉ A',
+      },
+    });
+    assert.equal(firstAddress.status, 201);
+    assert.equal(firstAddress.data.length, 1);
+    assert.equal(firstAddress.data[0].isDefault, true);
+
+    const secondAddress = await request({
+      method: 'POST',
+      url: '/api/addresses',
+      headers: firstHeaders,
+      body: {
+        label: 'Văn phòng',
+        name: 'Nguyễn A',
+        phone: '0987654321',
+        address: 'Địa chỉ B',
+      },
+    });
+    assert.equal(secondAddress.data[1].isDefault, false);
+
+    const otherUserAddresses = await request({
+      method: 'GET',
+      url: '/api/addresses',
+      headers: secondHeaders,
+    });
+    assert.deepEqual(otherUserAddresses.data, []);
+
+    const otherUserUpdate = await request({
+      method: 'PUT',
+      url: `/api/addresses/${firstAddress.data[0].id}`,
+      headers: secondHeaders,
+      body: {
+        label: 'Nhà riêng',
+        name: 'Nguyễn B',
+        phone: '0987654321',
+        address: 'Không được phép sửa',
+      },
+    });
+    assert.equal(otherUserUpdate.status, 404);
+
+    const setDefault = await request({
+      method: 'PATCH',
+      url: `/api/addresses/${secondAddress.data[1].id}/default`,
+      headers: firstHeaders,
+    });
+    assert.equal(setDefault.status, 200);
+    assert.deepEqual(setDefault.data.map((item) => item.isDefault), [false, true]);
+
+    const updated = await request({
+      method: 'PUT',
+      url: `/api/addresses/${firstAddress.data[0].id}`,
+      headers: firstHeaders,
+      body: {
+        label: 'Nhà',
+        name: 'Nguyễn A',
+        phone: '0987654321',
+        address: 'Địa chỉ mới',
+      },
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.data[0].address, 'Địa chỉ mới');
+
+    const deletedDefault = await request({
+      method: 'DELETE',
+      url: `/api/addresses/${secondAddress.data[1].id}`,
+      headers: firstHeaders,
+    });
+    assert.equal(deletedDefault.status, 200);
+    assert.equal(deletedDefault.data.length, 1);
+    assert.equal(deletedDefault.data[0].isDefault, true);
+
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    assert.deepEqual(Object.keys(db.addresses), [firstUser.data.id]);
+    assert.equal(db.addresses[secondUser.data.id], undefined);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('fake API chuyển sổ địa chỉ cũ sang mock DB sau lần xác thực đầu tiên', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const registered = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: { name: 'Nguyễn A', email: 'a@example.com', password: 'password123' },
+    });
+    const login = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'a@example.com', password: 'password123' },
+    });
+    globalThis.localStorage.setItem('shoe_store_addresses', JSON.stringify({
+      [registered.data.id]: [{
+        id: 'legacy-address',
+        label: 'Nhà riêng',
+        name: 'Nguyễn A',
+        phone: '0987654321',
+        address: 'Địa chỉ cũ',
+      }],
+    }));
+
+    const response = await request({
+      method: 'GET',
+      url: '/api/addresses',
+      headers: { authorization: `Bearer ${login.data.token}` },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.data[0].id, 'legacy-address');
+    assert.equal(response.data[0].isDefault, true);
+
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    assert.equal(db.addresses[registered.data.id][0].address, 'Địa chỉ cũ');
+    assert.deepEqual(JSON.parse(globalThis.localStorage.getItem('shoe_store_addresses')), {});
   } finally {
     await vite.close();
     if (previousLocalStorage) {
@@ -307,6 +504,339 @@ test('mock DB cũ tự loại tài khoản demo hardcode', async () => {
     const updatedDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
     assert.equal(updatedDb.users.some((user) => user.id === 'user-1'), false);
     assert.equal('legacy-demo-token' in updatedDb.authTokens, false);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('fake API quên mật khẩu tạo token một lần và đặt lại mật khẩu được', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const { hashPassword, verifyPassword } = await vite.ssrLoadModule('/src/services/authCrypto.js');
+    const registered = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: {
+        name: 'Nguyễn Thị B',
+        email: 'reset@example.com',
+        phone: '0987654321',
+        password: 'oldPass123',
+      },
+    });
+    assert.equal(registered.status, 201);
+    globalThis.localStorage.setItem('shoe_store_accounts', JSON.stringify([{
+      ...registered.data,
+      auth: await hashPassword('oldPass123'),
+    }]));
+
+    const requestReset = await request({
+      method: 'POST',
+      url: '/api/auth/forgot-password',
+      body: { email: 'RESET@example.com' },
+    });
+    assert.equal(requestReset.status, 200);
+    assert.equal(requestReset.data.delivery, 'mock');
+    assert.equal(typeof requestReset.data.resetToken, 'string');
+
+    const validToken = await request({
+      method: 'POST',
+      url: '/api/auth/validate-reset-token',
+      body: { token: requestReset.data.resetToken },
+    });
+    assert.equal(validToken.status, 200);
+
+    const reset = await request({
+      method: 'POST',
+      url: '/api/auth/reset-password',
+      body: { token: requestReset.data.resetToken, newPassword: 'newPass123' },
+    });
+    assert.equal(reset.status, 200);
+
+    const reusedToken = await request({
+      method: 'POST',
+      url: '/api/auth/validate-reset-token',
+      body: { token: requestReset.data.resetToken },
+    });
+    assert.equal(reusedToken.status, 400);
+
+    const oldLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'reset@example.com', password: 'oldPass123' },
+    });
+    assert.equal(oldLogin.status, 401);
+
+    const newLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'reset@example.com', password: 'newPass123' },
+    });
+    assert.equal(newLogin.status, 200);
+
+    const accounts = JSON.parse(globalThis.localStorage.getItem('shoe_store_accounts'));
+    assert.equal(await verifyPassword('newPass123', accounts[0].auth), true);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('fake API cập nhật hồ sơ yêu cầu phiên hợp lệ, chặn email trùng và đồng bộ dữ liệu user', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const registerUser = (name, email) => request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: { name, email, phone: '', password: 'password123' },
+    });
+    const first = await registerUser('Nguyễn Thị A', 'first@example.com');
+    const second = await registerUser('Nguyễn Thị B', 'second@example.com');
+    assert.equal(first.status, 201);
+    assert.equal(second.status, 201);
+    globalThis.localStorage.setItem('shoe_store_accounts', JSON.stringify([
+      { ...first.data, auth: { hash: 'hash-1', salt: 'salt-1' } },
+      { ...second.data, auth: { hash: 'hash-2', salt: 'salt-2' } },
+    ]));
+
+    const login = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'first@example.com', password: 'password123' },
+    });
+    const headers = { authorization: `Bearer ${login.data.token}` };
+
+    const unauthenticated = await request({
+      method: 'PUT',
+      url: '/api/auth/profile',
+      body: { name: 'Updated', email: 'updated@example.com' },
+    });
+    assert.equal(unauthenticated.status, 401);
+
+    const duplicateEmail = await request({
+      method: 'PUT',
+      url: '/api/auth/profile',
+      headers,
+      body: { name: 'Updated', email: 'second@example.com', phone: '0912345678' },
+    });
+    assert.equal(duplicateEmail.status, 409);
+
+    const updated = await request({
+      method: 'PUT',
+      url: '/api/auth/profile',
+      headers,
+      body: {
+        name: ' Nguyễn Thị A mới ',
+        email: ' Updated@Example.com ',
+        phone: '0912345678',
+      },
+    });
+    assert.equal(updated.status, 200);
+    assert.deepEqual(updated.data.user, {
+      id: first.data.id,
+      name: 'Nguyễn Thị A mới',
+      email: 'updated@example.com',
+      phone: '0912345678',
+      role: 'customer',
+    });
+
+    const currentUser = await request({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers,
+    });
+    assert.equal(currentUser.data.email, 'updated@example.com');
+    const users = await request({ method: 'GET', url: '/api/users' });
+    assert.equal(users.data.find((user) => user.id === first.data.id).email, 'updated@example.com');
+
+    const loginWithUpdatedEmail = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'updated@example.com', password: 'password123' },
+    });
+    assert.equal(loginWithUpdatedEmail.status, 200);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('fake API đổi mật khẩu yêu cầu phiên, xác minh mật khẩu hiện tại và đồng bộ mật khẩu mới', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const { hashPassword, verifyPassword } = await vite.ssrLoadModule('/src/services/authCrypto.js');
+    const registered = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: {
+        name: 'Nguyễn Thị A',
+        email: 'password@example.com',
+        phone: '',
+        password: 'oldPass123',
+      },
+    });
+    assert.equal(registered.status, 201);
+    globalThis.localStorage.setItem('shoe_store_accounts', JSON.stringify([{
+      ...registered.data,
+      auth: await hashPassword('oldPass123'),
+    }]));
+
+    const firstLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'password@example.com', password: 'oldPass123' },
+    });
+    const activeLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'password@example.com', password: 'oldPass123' },
+    });
+
+    const unauthenticated = await request({
+      method: 'POST',
+      url: '/api/auth/change-password',
+      body: { currentPassword: 'oldPass123', newPassword: 'newPass123' },
+    });
+    assert.equal(unauthenticated.status, 401);
+
+    const wrongPassword = await request({
+      method: 'POST',
+      url: '/api/auth/change-password',
+      headers: { authorization: `Bearer ${activeLogin.data.token}` },
+      body: { currentPassword: 'incorrect', newPassword: 'newPass123' },
+    });
+    assert.equal(wrongPassword.status, 401);
+
+    const samePassword = await request({
+      method: 'POST',
+      url: '/api/auth/change-password',
+      headers: { authorization: `Bearer ${activeLogin.data.token}` },
+      body: { currentPassword: 'oldPass123', newPassword: 'oldPass123' },
+    });
+    assert.equal(samePassword.status, 422);
+
+    const changed = await request({
+      method: 'POST',
+      url: '/api/auth/change-password',
+      headers: { authorization: `Bearer ${activeLogin.data.token}` },
+      body: { currentPassword: 'oldPass123', newPassword: 'newPass123' },
+    });
+    assert.equal(changed.status, 200);
+
+    const oldSession = await request({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${firstLogin.data.token}` },
+    });
+    assert.equal(oldSession.status, 401);
+    const currentSession = await request({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${activeLogin.data.token}` },
+    });
+    assert.equal(currentSession.status, 200);
+
+    const oldPasswordLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'password@example.com', password: 'oldPass123' },
+    });
+    assert.equal(oldPasswordLogin.status, 401);
+    const newPasswordLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'password@example.com', password: 'newPass123' },
+    });
+    assert.equal(newPasswordLogin.status, 200);
+
+    const changedAndLoggedOut = await request({
+      method: 'POST',
+      url: '/api/auth/change-password',
+      headers: { authorization: `Bearer ${newPasswordLogin.data.token}` },
+      body: {
+        currentPassword: 'newPass123',
+        newPassword: 'anotherPass123',
+        logoutAfterChange: true,
+      },
+    });
+    assert.equal(changedAndLoggedOut.status, 200);
+
+    const revokedSession = await request({
+      method: 'GET',
+      url: '/api/auth/me',
+      headers: { authorization: `Bearer ${newPasswordLogin.data.token}` },
+    });
+    assert.equal(revokedSession.status, 401);
+
+    const finalLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'password@example.com', password: 'anotherPass123' },
+    });
+    assert.equal(finalLogin.status, 200);
+
+    const accounts = JSON.parse(globalThis.localStorage.getItem('shoe_store_accounts'));
+    assert.equal(await verifyPassword('anotherPass123', accounts[0].auth), true);
   } finally {
     await vite.close();
     if (previousLocalStorage) {

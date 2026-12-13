@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -49,10 +49,11 @@ export default function Checkout() {
   useDocumentTitle('Thanh toán');
   const { items, total, clearCart, coupon, discount } = useCart();
   const { user } = useAuth();
-  const { addresses } = useAddresses();
+  const { addresses, loading: addressesLoading } = useAddresses();
   const { pushNotification } = useNotifications();
   const defaultAddress = addresses.find((address) => address.isDefault);
   const [selectedAddressId, setSelectedAddressId] = useState(defaultAddress?.id ?? 'manual');
+  const [hasSelectedAddress, setHasSelectedAddress] = useState(false);
   const [form, setForm] = useState(() => ({
     ...EMPTY_FORM,
     name: defaultAddress?.name ?? user?.name ?? '',
@@ -67,6 +68,17 @@ export default function Checkout() {
   const [placedOrder, setPlacedOrder] = useState(null);
   const [createOrder, { isLoading: isPlacing }] = useCreateOrderMutation();
 
+  useEffect(() => {
+    if (addressesLoading || hasSelectedAddress || !defaultAddress) return;
+    setSelectedAddressId(defaultAddress.id);
+    setForm((previous) => ({
+      ...previous,
+      name: defaultAddress.name,
+      phone: defaultAddress.phone,
+      address: defaultAddress.address,
+    }));
+  }, [addressesLoading, defaultAddress, hasSelectedAddress]);
+
   const shippingMethod = getShippingMethod(shippingId);
   const shippingCost = calculateShippingCost(total, shippingId);
   const paymentMethod = PAYMENT_METHODS.find((method) => method.id === paymentId);
@@ -78,6 +90,7 @@ export default function Checkout() {
   };
 
   const selectAddress = (addressId) => {
+    setHasSelectedAddress(true);
     setSelectedAddressId(addressId);
     setError('');
     if (addressId === 'manual') return;
