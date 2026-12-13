@@ -6,19 +6,147 @@ import './ApiDocs.css';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const PRODUCT_ID = 'kinetic-phantom-velocity';
+const ADDRESS_ID = 'replace-with-address-id';
 
 const API_EXAMPLES = [
-  { label: 'Danh sách sản phẩm', method: 'GET', path: '/api/products' },
-  { label: 'Chi tiết sản phẩm', method: 'GET', path: `/api/products/${PRODUCT_ID}` },
-  { label: 'Danh sách tài khoản demo', method: 'GET', path: '/api/users' },
-  { label: 'Thương hiệu', method: 'GET', path: '/api/brands' },
-  { label: 'Giỏ hàng', method: 'GET', path: '/api/cart' },
-  { label: 'Danh sách đơn hàng', method: 'GET', path: '/api/orders' },
-  { label: 'Đánh giá sản phẩm', method: 'GET', path: '/api/reviews' },
-  { label: 'Mã giảm giá', method: 'GET', path: '/api/coupons' },
-  { label: 'Thông báo', method: 'GET', path: '/api/notifications' },
+  { label: 'Users · Danh sách tài khoản', method: 'GET', path: '/api/users' },
+  { label: 'Users · Xóa tài khoản', method: 'DELETE', path: '/api/users/replace-with-user-id' },
   {
-    label: 'Tạo sản phẩm',
+    label: 'Auth · Đăng nhập',
+    method: 'POST',
+    path: '/api/auth/login',
+    body: { email: 'email@example.com', password: 'your-password' },
+  },
+  {
+    label: 'Auth · Đăng ký',
+    method: 'POST',
+    path: '/api/auth/register',
+    body: { name: 'Nguyễn Văn A', email: 'new@example.com', phone: '0987654321', password: 'password123' },
+  },
+  { label: 'Auth · Phiên hiện tại', method: 'GET', path: '/api/auth/me', auth: true },
+  {
+    label: 'Auth · Cập nhật hồ sơ',
+    method: 'PUT',
+    path: '/api/auth/profile',
+    auth: true,
+    body: { name: 'Nguyễn Văn A', email: 'email@example.com', phone: '0987654321' },
+  },
+  {
+    label: 'Auth · Đổi mật khẩu',
+    method: 'POST',
+    path: '/api/auth/change-password',
+    auth: true,
+    body: { currentPassword: 'current-password', newPassword: 'new-password' },
+  },
+  {
+    label: 'Auth · Quên mật khẩu',
+    method: 'POST',
+    path: '/api/auth/forgot-password',
+    body: { email: 'email@example.com' },
+  },
+  {
+    label: 'Auth · Kiểm tra token đặt lại',
+    method: 'POST',
+    path: '/api/auth/validate-reset-token',
+    body: { token: 'reset-token-from-response' },
+  },
+  {
+    label: 'Auth · Đặt lại mật khẩu',
+    method: 'POST',
+    path: '/api/auth/reset-password',
+    body: { token: 'reset-token-from-response', newPassword: 'new-password' },
+  },
+  { label: 'Địa chỉ · Danh sách', method: 'GET', path: '/api/addresses', auth: true },
+  {
+    label: 'Địa chỉ · Thêm',
+    method: 'POST',
+    path: '/api/addresses',
+    auth: true,
+    body: {
+      label: 'Nhà riêng',
+      name: 'Nguyễn Văn A',
+      phone: '0987654321',
+      address: 'Số nhà, đường, phường/xã, quận/huyện, tỉnh/thành phố',
+    },
+  },
+  {
+    label: 'Địa chỉ · Cập nhật',
+    method: 'PUT',
+    path: `/api/addresses/${ADDRESS_ID}`,
+    auth: true,
+    body: {
+      label: 'Văn phòng',
+      name: 'Nguyễn Văn A',
+      phone: '0987654321',
+      address: 'Địa chỉ mới',
+    },
+  },
+  {
+    label: 'Địa chỉ · Đặt mặc định',
+    method: 'PATCH',
+    path: `/api/addresses/${ADDRESS_ID}/default`,
+    auth: true,
+  },
+  {
+    label: 'Địa chỉ · Xóa',
+    method: 'DELETE',
+    path: `/api/addresses/${ADDRESS_ID}`,
+    auth: true,
+  },
+  { label: 'Sản phẩm · Danh sách', method: 'GET', path: '/api/products' },
+  { label: 'Sản phẩm · Chi tiết', method: 'GET', path: `/api/products/${PRODUCT_ID}` },
+  { label: 'Thương hiệu · Danh sách', method: 'GET', path: '/api/brands' },
+  { label: 'Giỏ hàng · Xem', method: 'GET', path: '/api/cart' },
+  {
+    label: 'Giỏ hàng · Thêm sản phẩm',
+    method: 'POST',
+    path: '/api/cart/items',
+    body: { productId: PRODUCT_ID, size: 40, color: 'Black', quantity: 1 },
+  },
+  {
+    label: 'Giỏ hàng · Cập nhật item',
+    method: 'PATCH',
+    path: '/api/cart/items/replace-with-cart-item-id',
+    body: { quantity: 2 },
+  },
+  { label: 'Giỏ hàng · Xóa item', method: 'DELETE', path: '/api/cart/items/replace-with-cart-item-id' },
+  { label: 'Đơn hàng · Danh sách', method: 'GET', path: '/api/orders' },
+  {
+    label: 'Đơn hàng · Tạo',
+    method: 'POST',
+    path: '/api/orders',
+    body: { items: [{ productId: PRODUCT_ID, quantity: 1 }], total: 1000000 },
+  },
+  { label: 'Đơn hàng · Chi tiết', method: 'GET', path: '/api/orders/replace-with-order-id' },
+  {
+    label: 'Đơn hàng · Cập nhật trạng thái',
+    method: 'PATCH',
+    path: '/api/orders/replace-with-order-id/status',
+    body: { status: 'confirmed' },
+  },
+  { label: 'Đánh giá · Danh sách', method: 'GET', path: '/api/reviews' },
+  {
+    label: 'Đánh giá · Gửi đánh giá',
+    method: 'POST',
+    path: '/api/reviews',
+    body: { productId: PRODUCT_ID, rating: 5, comment: 'Sản phẩm tốt.' },
+  },
+  { label: 'Mã giảm giá · Danh sách', method: 'GET', path: '/api/coupons' },
+  {
+    label: 'Mã giảm giá · Kiểm tra',
+    method: 'POST',
+    path: '/api/coupons/validate',
+    body: { code: 'WELCOME10', subtotal: 1000000 },
+  },
+  { label: 'Thông báo · Danh sách', method: 'GET', path: '/api/notifications' },
+  {
+    label: 'Thông báo · Tạo',
+    method: 'POST',
+    path: '/api/notifications',
+    body: { title: 'Thông báo mới', message: 'Nội dung thông báo.' },
+  },
+  {
+    label: 'Sản phẩm · Tạo',
     method: 'POST',
     path: '/api/products',
     body: {
@@ -38,23 +166,35 @@ const API_EXAMPLES = [
     },
   },
   {
-    label: 'Cập nhật sản phẩm',
+    label: 'Sản phẩm · Cập nhật',
     method: 'PATCH',
     path: `/api/products/${PRODUCT_ID}`,
     body: { description: 'Đã cập nhật từ API tester.' },
   },
   {
-    label: 'Thay thế sản phẩm (PUT)',
+    label: 'Sản phẩm · Cập nhật (PUT)',
     method: 'PUT',
     path: `/api/products/${PRODUCT_ID}`,
     body: { name: 'Sản phẩm cập nhật bằng PUT' },
   },
   {
-    label: 'Xóa sản phẩm',
+    label: 'Sản phẩm · Xóa',
     method: 'DELETE',
     path: `/api/products/${PRODUCT_ID}`,
   },
 ];
+
+function getSessionHeaders() {
+  try {
+    const raw =
+      globalThis.localStorage?.getItem('shoe_store_session') ||
+      globalThis.sessionStorage?.getItem('shoe_store_session');
+    const token = raw ? JSON.parse(raw)?.token : null;
+    return token ? JSON.stringify({ Authorization: `Bearer ${token}` }, null, 2) : '{}';
+  } catch {
+    return '{}';
+  }
+}
 
 function createRequestForm() {
   return {
@@ -113,6 +253,7 @@ export default function ApiDocs() {
       ...current,
       method: example.method,
       path: example.path,
+      headers: example.auth ? getSessionHeaders() : '{}',
       body: example.body ? JSON.stringify(example.body, null, 2) : '',
     }));
     setResponse(null);

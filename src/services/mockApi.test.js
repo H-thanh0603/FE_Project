@@ -263,6 +263,204 @@ test('DELETE user xóa tài khoản, bản ghi mock và token liên quan', async
   }
 });
 
+test('fake API sổ địa chỉ xác thực, cô lập theo tài khoản và giữ một địa chỉ mặc định', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const firstUser = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: { name: 'Nguyễn A', email: 'a@example.com', password: 'password123' },
+    });
+    const secondUser = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: { name: 'Nguyễn B', email: 'b@example.com', password: 'password123' },
+    });
+    const firstLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'a@example.com', password: 'password123' },
+    });
+    const secondLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'b@example.com', password: 'password123' },
+    });
+    const firstHeaders = { authorization: `Bearer ${firstLogin.data.token}` };
+    const secondHeaders = { authorization: `Bearer ${secondLogin.data.token}` };
+
+    const unauthorized = await request({ method: 'GET', url: '/api/addresses' });
+    assert.equal(unauthorized.status, 401);
+
+    const firstAddress = await request({
+      method: 'POST',
+      url: '/api/addresses',
+      headers: firstHeaders,
+      body: {
+        label: 'Nhà riêng',
+        name: 'Nguyễn A',
+        phone: '0987654321',
+        address: 'Địa chỉ A',
+      },
+    });
+    assert.equal(firstAddress.status, 201);
+    assert.equal(firstAddress.data.length, 1);
+    assert.equal(firstAddress.data[0].isDefault, true);
+
+    const secondAddress = await request({
+      method: 'POST',
+      url: '/api/addresses',
+      headers: firstHeaders,
+      body: {
+        label: 'Văn phòng',
+        name: 'Nguyễn A',
+        phone: '0987654321',
+        address: 'Địa chỉ B',
+      },
+    });
+    assert.equal(secondAddress.data[1].isDefault, false);
+
+    const otherUserAddresses = await request({
+      method: 'GET',
+      url: '/api/addresses',
+      headers: secondHeaders,
+    });
+    assert.deepEqual(otherUserAddresses.data, []);
+
+    const otherUserUpdate = await request({
+      method: 'PUT',
+      url: `/api/addresses/${firstAddress.data[0].id}`,
+      headers: secondHeaders,
+      body: {
+        label: 'Nhà riêng',
+        name: 'Nguyễn B',
+        phone: '0987654321',
+        address: 'Không được phép sửa',
+      },
+    });
+    assert.equal(otherUserUpdate.status, 404);
+
+    const setDefault = await request({
+      method: 'PATCH',
+      url: `/api/addresses/${secondAddress.data[1].id}/default`,
+      headers: firstHeaders,
+    });
+    assert.equal(setDefault.status, 200);
+    assert.deepEqual(setDefault.data.map((item) => item.isDefault), [false, true]);
+
+    const updated = await request({
+      method: 'PUT',
+      url: `/api/addresses/${firstAddress.data[0].id}`,
+      headers: firstHeaders,
+      body: {
+        label: 'Nhà',
+        name: 'Nguyễn A',
+        phone: '0987654321',
+        address: 'Địa chỉ mới',
+      },
+    });
+    assert.equal(updated.status, 200);
+    assert.equal(updated.data[0].address, 'Địa chỉ mới');
+
+    const deletedDefault = await request({
+      method: 'DELETE',
+      url: `/api/addresses/${secondAddress.data[1].id}`,
+      headers: firstHeaders,
+    });
+    assert.equal(deletedDefault.status, 200);
+    assert.equal(deletedDefault.data.length, 1);
+    assert.equal(deletedDefault.data[0].isDefault, true);
+
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    assert.deepEqual(Object.keys(db.addresses), [firstUser.data.id]);
+    assert.equal(db.addresses[secondUser.data.id], undefined);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('fake API chuyển sổ địa chỉ cũ sang mock DB sau lần xác thực đầu tiên', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const registered = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: { name: 'Nguyễn A', email: 'a@example.com', password: 'password123' },
+    });
+    const login = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'a@example.com', password: 'password123' },
+    });
+    globalThis.localStorage.setItem('shoe_store_addresses', JSON.stringify({
+      [registered.data.id]: [{
+        id: 'legacy-address',
+        label: 'Nhà riêng',
+        name: 'Nguyễn A',
+        phone: '0987654321',
+        address: 'Địa chỉ cũ',
+      }],
+    }));
+
+    const response = await request({
+      method: 'GET',
+      url: '/api/addresses',
+      headers: { authorization: `Bearer ${login.data.token}` },
+    });
+    assert.equal(response.status, 200);
+    assert.equal(response.data[0].id, 'legacy-address');
+    assert.equal(response.data[0].isDefault, true);
+
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    assert.equal(db.addresses[registered.data.id][0].address, 'Địa chỉ cũ');
+    assert.deepEqual(JSON.parse(globalThis.localStorage.getItem('shoe_store_addresses')), {});
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
 test('mock DB cũ tự loại tài khoản demo hardcode', async () => {
   const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const values = new Map();

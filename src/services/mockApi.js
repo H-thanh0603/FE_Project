@@ -52,6 +52,7 @@ function initDb() {
     notifications: [],
     coupons: clone(COUPONS),
     users: [],
+    addresses: {},
     authTokens: {},
     resetTokens: {},
   };
@@ -174,6 +175,14 @@ function loadDb() {
     migrated = true;
   }
   const users = Array.isArray(existing.users) ? existing.users : [];
+  if (
+    !existing.addresses ||
+    typeof existing.addresses !== 'object' ||
+    Array.isArray(existing.addresses)
+  ) {
+    existing.addresses = {};
+    migrated = true;
+  }
   if (!existing.authTokens || typeof existing.authTokens !== 'object') {
     existing.authTokens = {};
     migrated = true;
@@ -259,6 +268,178 @@ async function router(method, path, params, body, headers, db) {
     const p = db.products.find((x) => x.id === id);
     return p ? clone(p) : null;
   };
+  const getAddressOwner = () => {
+    const token = (headers?.authorization || '').replace(/^Bearer\s+/i, '');
+    const session = db.authTokens[token];
+    const userId = typeof session === 'string' ? session : session?.userId;
+    if (!userId) return { response: error(401, 'Chưa đăng nhập.') };
+    if (session?.expiresAt && session.expiresAt <= Date.now()) {
+      delete db.authTokens[token];
+      saveDb(db);
+      return { response: error(401, 'Phiên đăng nhập đã hết hạn.') };
+    }
+    if (!db.users.some((user) => user.id === userId)) {
+      return { response: error(401, 'Người dùng không tồn tại.') };
+    }
+    return { userId };
+  };
+  const isValidAddress = (address) =>
+    address &&
+    typeof address.id === 'string' &&
+    typeof address.label === 'string' &&
+    typeof address.name === 'string' &&
+    typeof address.phone === 'string' &&
+    typeof address.address === 'string' &&
+    (address.isDefault === undefined || typeof address.isDefault === 'boolean');
+
+  const addressCollectionPath = path === '/api/addresses';
+  const addressMatch = path.match(/^\/api\/addresses\/([^/]+)(?:\/default)?$/);
+  if (
+    addressCollectionPath ||
+    addressMatch
+  ) {
+    const { userId, response: authError } = getAddressOwner();
+    if (authError) return authError;
+
+    if (!Object.hasOwn(db.addresses, userId)) {
+      const storage = getStorage();
+      const rawLegacyBooks = storage?.getItem(STORAGE_KEYS.ADDRESSES);
+      if (rawLegacyBooks) {
+        let legacyBooks;
+        try {
+          legacyBooks = JSON.parse(rawLegacyBooks);
+        } catch {
+          return error(500, 'Không đọc được sổ địa chỉ đã lưu.');
+        }
+        if (
+          !legacyBooks ||
+          typeof legacyBooks !== 'object' ||
+          Array.isArray(legacyBooks)
+        ) {
+          return error(500, 'Dữ liệu sổ địa chỉ không đúng định dạng.');
+        }
+        const legacyAddresses = legacyBooks[userId];
+        if (legacyAddresses !== undefined && !Array.isArray(legacyAddresses)) {
+          return error(500, 'Dữ liệu sổ địa chỉ không đúng định dạng.');
+        }
+        if (legacyAddresses?.some((address) => !isValidAddress(address))) {
+          return error(500, 'Dữ liệu sổ địa chỉ không đúng định dạng.');
+        }
+        if (legacyAddresses) {
+          db.addresses[userId] = clone(legacyAddresses);
+          if (db.addresses[userId].length) {
+            const defaultIndex = db.addresses[userId].findIndex((item) => item.isDefault);
+            db.addresses[userId] = db.addresses[userId].map((item, index) => ({
+              ...item,
+              isDefault: index === (defaultIndex < 0 ? 0 : defaultIndex),
+            }));
+          }
+          delete legacyBooks[userId];
+          storage.setItem(STORAGE_KEYS.ADDRESSES, JSON.stringify(legacyBooks));
+          saveDb(db);
+        }
+      }
+    }
+    const addresses = db.addresses[userId] ?? [];
+    if (addressCollectionPath && method === 'GET') {
+      return json(200, clone(addresses));
+    }
+    if (addressCollectionPath && method === 'POST') {
+      const { label, name, phone, address, isDefault } = body || {};
+      if (
+        typeof label !== 'string' || !label.trim() ||
+        typeof name !== 'string' || !name.trim() ||
+        typeof phone !== 'string' || !isPhone(phone.trim()) ||
+        typeof address !== 'string' || !address.trim() ||
+        (isDefault !== undefined && typeof isDefault !== 'boolean')
+      ) {
+        return error(422, 'Nhãn, họ tên, số điện thoại hợp lệ và địa chỉ là bắt buộc.');
+      }
+      const savedAddress = {
+        id: `address-${crypto.randomUUID()}`,
+        label: label.trim(),
+        name: name.trim(),
+        phone: phone.trim(),
+        address: address.trim(),
+        isDefault: addresses.length === 0 || isDefault === true,
+      };
+      db.addresses[userId] = [
+        ...(savedAddress.isDefault
+          ? addresses.map((item) => ({ ...item, isDefault: false }))
+          : addresses),
+        savedAddress,
+      ];
+      saveDb(db);
+      return json(201, clone(db.addresses[userId]));
+    }
+    if (!addressMatch) return error(405, 'Method không được hỗ trợ.');
+
+    let addressId;
+    try {
+      addressId = decodeURIComponent(addressMatch[1]);
+    } catch {
+      return error(400, 'ID địa chỉ không hợp lệ.');
+    }
+    const addressIndex = addresses.findIndex((item) => item.id === addressId);
+    if (addressIndex < 0) return error(404, 'Không tìm thấy địa chỉ.');
+
+    if (addressMatch[0].endsWith('/default') && method === 'PATCH') {
+      db.addresses[userId] = addresses.map((item) => ({
+        ...item,
+        isDefault: item.id === addressId,
+      }));
+      saveDb(db);
+      return json(200, clone(db.addresses[userId]));
+    }
+    if (!addressMatch[0].endsWith('/default') && method === 'PUT') {
+      const { label, name, phone, address, isDefault } = body || {};
+      if (
+        typeof label !== 'string' || !label.trim() ||
+        typeof name !== 'string' || !name.trim() ||
+        typeof phone !== 'string' || !isPhone(phone.trim()) ||
+        typeof address !== 'string' || !address.trim() ||
+        (isDefault !== undefined && typeof isDefault !== 'boolean')
+      ) {
+        return error(422, 'Nhãn, họ tên, số điện thoại hợp lệ và địa chỉ là bắt buộc.');
+      }
+      const updatedAddress = {
+        ...addresses[addressIndex],
+        label: label.trim(),
+        name: name.trim(),
+        phone: phone.trim(),
+        address: address.trim(),
+        ...(isDefault === undefined ? {} : { isDefault }),
+      };
+      db.addresses[userId] = addresses.map((item) =>
+        item.id === addressId ? updatedAddress : item
+      );
+      if (isDefault === true) {
+        db.addresses[userId] = db.addresses[userId].map((item) => ({
+          ...item,
+          isDefault: item.id === addressId,
+        }));
+      } else if (isDefault === false && addresses[addressIndex].isDefault) {
+        const nextDefault = db.addresses[userId].find((item) => item.id !== addressId);
+        if (nextDefault) {
+          nextDefault.isDefault = true;
+        } else {
+          db.addresses[userId][addressIndex].isDefault = true;
+        }
+      }
+      saveDb(db);
+      return json(200, clone(db.addresses[userId]));
+    }
+    if (!addressMatch[0].endsWith('/default') && method === 'DELETE') {
+      const removedDefault = addresses[addressIndex].isDefault;
+      db.addresses[userId] = addresses.filter((item) => item.id !== addressId);
+      if (removedDefault && db.addresses[userId].length) {
+        db.addresses[userId][0].isDefault = true;
+      }
+      saveDb(db);
+      return json(200, clone(db.addresses[userId]));
+    }
+    return error(405, 'Method không được hỗ trợ.');
+  }
 
   if (path === '/api/users' && method === 'GET') {
     const rawAccounts = getStorage()?.getItem(STORAGE_KEYS.ACCOUNTS);
@@ -339,6 +520,9 @@ async function router(method, path, params, body, headers, db) {
     ].filter(Boolean));
     const deletedIds = new Set(matchingDbUsers.map((user) => user.id));
     db.users = dbUsers.filter((user) => !deletedIds.has(user.id));
+    for (const deletedId of deletedIds) {
+      delete db.addresses[deletedId];
+    }
     for (const [token, session] of Object.entries(db.authTokens || {})) {
       const ownerId = typeof session === 'string' ? session : session?.userId;
       if (deletedIds.has(ownerId)) delete db.authTokens[token];
