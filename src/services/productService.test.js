@@ -63,6 +63,28 @@ test('làm mới cache sản phẩm khi endpoint Products bị invalidate', asyn
   subscription.unsubscribe();
 });
 
+test('làm mới cache thương hiệu khi API Docs invalidate Brands', async (t) => {
+  let currentBrands = [{ id: 'brand', name: 'Thương hiệu cũ' }];
+  let calls = 0;
+  t.mock.method(globalThis, 'fetch', async () => {
+    calls += 1;
+    return Response.json(currentBrands);
+  });
+
+  const store = makeStore(t);
+  const subscription = store.dispatch(catalogApi.endpoints.getBrands.initiate());
+  await subscription.unwrap();
+
+  currentBrands = [{ id: 'brand', name: 'Thương hiệu mới' }];
+  store.dispatch(catalogApi.util.invalidateTags(['Brands']));
+  await new Promise((resolve) => setTimeout(resolve, 30));
+
+  const cachedBrands = catalogApi.endpoints.getBrands.select()(store.getState()).data;
+  assert.equal(calls, 2);
+  assert.equal(cachedBrands[0].name, 'Thương hiệu mới');
+  subscription.unsubscribe();
+});
+
 test('HTTP lỗi và lỗi mạng được đưa vào trạng thái lỗi; thử lại thành công', async (t) => {
   let attempt = 0;
   t.mock.method(globalThis, 'fetch', async () => {

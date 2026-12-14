@@ -29,8 +29,8 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | Dữ liệu sản phẩm & thương hiệu JSON | ✅ | `src/data/`, 26 sản phẩm thuộc 5 thương hiệu; danh mục và nhãn được chuẩn hóa |
 | Giỏ hàng & Mini Cart Drawer (thêm / sửa / xóa, lưu LocalStorage) | ✅ | Redux `cartSlice`; hook `useCart` giữ nguyên cách gọi cho các component |
 | Hoàn tác xóa sản phẩm khỏi giỏ | ✅ | Toast có nút Hoàn tác trong 5 giây trên trang giỏ hàng và mini cart; khôi phục size, phối màu, số lượng; hết hiệu lực khi tải lại trang, xóa toàn bộ giỏ hoặc đặt hàng |
-| Giao tiếp API & cache danh mục | ✅ | Fetch API qua RTK Query, MSW giả lập HTTP, có trạng thái tải / lỗi / thử lại |
-| API Docs & Tester | ✅ | `/dev/api-docs` có ví dụ cho các endpoint mock, bao gồm auth, hồ sơ, sổ địa chỉ và `GET /api/users` |
+| Giao tiếp API & cache danh mục | ✅ | UI lấy sản phẩm/thương hiệu qua Fetch API + RTK Query; MSW trả dữ liệu từ mock DB trong trình duyệt, có trạng thái tải / lỗi / thử lại |
+| API Docs & Tester | ✅ | `/dev/api-docs` có ví dụ cho các endpoint mock, bao gồm CRUD sản phẩm/thương hiệu, auth, hồ sơ, sổ địa chỉ và `GET /api/users` |
 | Danh sách yêu thích | ✅ | `WishlistContext`, tích hợp nút tim trên thẻ sản phẩm |
 | Sản phẩm đã xem gần đây | ✅ | Lưu tối đa 8 sản phẩm trong LocalStorage; hiển thị ở trang chủ và chi tiết |
 | Tìm kiếm, lọc theo thương hiệu, danh mục, giá, size, màu và khuyến mãi | ✅ | `ProductFilter`, đồng bộ toàn bộ tham số lọc/sắp xếp/trang lên URL query |
@@ -228,7 +228,7 @@ Luồng dữ liệu: component → `useCatalog` → cache RTK Query → Fetch AP
 
 Thêm sản phẩm mới hoặc đổi đường dẫn ảnh trong `src/data/products.json` sẽ tự đồng bộ vào mock database LocalStorage khi API được gọi; không cần sửa `mockApi.js` hay tăng phiên bản catalog cho từng thay đổi. Ảnh đã PATCH trực tiếp qua API vẫn được giữ lại nếu khác với giá trị nguồn. Sản phẩm đã xóa qua API không tự được thêm lại.
 
-Để tự gửi request, mở `http://localhost:5173/dev/api-docs` và đăng nhập công cụ bằng `admin` / `12345`. Dropdown có ví dụ cho các route/method hiện được mock; các ví dụ cần đăng nhập tự điền Bearer token của phiên hiện tại nếu có. Có thể sửa endpoint, headers và body JSON trước khi bấm **Gửi request**. Khi API Docs ghi thành công vào `/api/products`, cache RTK Query được làm mới. `GET /api/users` trả hồ sơ các tài khoản đã đăng ký đang lưu trong trình duyệt (id, tên, email, số điện thoại, ngày tạo); không trả password hoặc hash. Đây là công cụ demo phía frontend, không dùng để bảo vệ hay xử lý dữ liệu thật.
+Để tự gửi request, mở `http://localhost:5173/dev/api-docs` và đăng nhập công cụ bằng `admin` / `12345`. Dropdown có ví dụ cho các route/method đang được mock; các ví dụ cần phiên người dùng tự điền Bearer token nếu có. Có thể sửa endpoint, headers và body JSON trước khi bấm **Gửi request**. Có CRUD sản phẩm (`/api/products`) và thương hiệu (`/api/brands`); xóa thương hiệu đang được sản phẩm tham chiếu sẽ bị từ chối. Thay đổi thành công được lưu trong mock DB LocalStorage và làm mới cache danh mục đang mở. `src/data/products.json` và `src/data/brands.json` là seed ban đầu để khởi tạo mock DB, không phải dữ liệu UI đọc trực tiếp: ứng dụng đọc danh mục qua API. Thay đổi API tồn tại trong trình duyệt hiện tại; xóa dữ liệu website sẽ khởi tạo lại DB từ seed. `GET /api/users` trả hồ sơ các tài khoản đã đăng ký (id, tên, email, số điện thoại, ngày tạo), không trả password/hash. API Docs và dữ liệu đều chỉ phục vụ demo phía frontend, không dùng với dữ liệu thật.
 
 ---
 

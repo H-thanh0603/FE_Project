@@ -119,6 +119,113 @@ test('nâng cấp mock catalog cũ và khôi phục sản phẩm bị thiếu', 
   }
 });
 
+test('catalog fake API đọc seed ban đầu, CRUD sản phẩm/thương hiệu và lưu thay đổi vào mock DB', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const products = await request({ method: 'GET', url: '/api/products' });
+    const brands = await request({ method: 'GET', url: '/api/brands' });
+    assert.equal(products.status, 200);
+    assert.equal(products.data.length, 26);
+    assert.equal(brands.status, 200);
+    assert.equal(brands.data.length, 5);
+
+    const createdBrand = await request({
+      method: 'POST',
+      url: '/api/brands',
+      body: { id: 'api-brand', name: 'API Brand' },
+    });
+    assert.equal(createdBrand.status, 201);
+
+    const invalidProduct = await request({
+      method: 'POST',
+      url: '/api/products',
+      body: { id: 'incomplete', name: 'Incomplete product' },
+    });
+    assert.equal(invalidProduct.status, 422);
+
+    const createdProduct = await request({
+      method: 'POST',
+      url: '/api/products',
+      body: {
+        id: 'api-product',
+        sku: 'API-001',
+        name: 'API Product',
+        brandId: 'api-brand',
+        category: 'running',
+        tags: [],
+        price: 250000,
+        sizes: [39, 40],
+        image: '',
+        description: '',
+        rating: 0,
+        reviews: 0,
+        colors: [],
+      },
+    });
+    assert.equal(createdProduct.status, 201);
+
+    const updatedProduct = await request({
+      method: 'PATCH',
+      url: '/api/products/api-product',
+      body: { price: 275000 },
+    });
+    assert.equal(updatedProduct.status, 200);
+    assert.equal(updatedProduct.data.price, 275000);
+
+    const updatedBrand = await request({
+      method: 'PUT',
+      url: '/api/brands/api-brand',
+      body: { name: 'Updated API Brand' },
+    });
+    assert.equal(updatedBrand.status, 200);
+    assert.equal(updatedBrand.data.name, 'Updated API Brand');
+
+    const deleteInUseBrand = await request({
+      method: 'DELETE',
+      url: '/api/brands/api-brand',
+    });
+    assert.equal(deleteInUseBrand.status, 409);
+
+    const savedDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    assert.equal(savedDb.products.find((product) => product.id === 'api-product').price, 275000);
+    assert.equal(savedDb.brands.find((brand) => brand.id === 'api-brand').name, 'Updated API Brand');
+
+    const deletedProduct = await request({
+      method: 'DELETE',
+      url: '/api/products/api-product',
+    });
+    assert.equal(deletedProduct.status, 200);
+    const deletedBrand = await request({
+      method: 'DELETE',
+      url: '/api/brands/api-brand',
+    });
+    assert.deepEqual(deletedBrand.data, { deleted: true, id: 'api-brand' });
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
 test('fake API đăng ký tài khoản với email chuẩn hóa, chống trùng và chỉ lưu password dạng hash', async () => {
   const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const values = new Map();

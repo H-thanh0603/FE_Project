@@ -6,6 +6,7 @@ import './ApiDocs.css';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const PRODUCT_ID = 'kinetic-phantom-velocity';
+const BRAND_ID = 'kinetic';
 const ADDRESS_ID = 'replace-with-address-id';
 
 const API_EXAMPLES = [
@@ -95,7 +96,54 @@ const API_EXAMPLES = [
   },
   { label: 'Sản phẩm · Danh sách', method: 'GET', path: '/api/products' },
   { label: 'Sản phẩm · Chi tiết', method: 'GET', path: `/api/products/${PRODUCT_ID}` },
+  { label: 'Sản phẩm · Tạo', method: 'POST', path: '/api/products', body: {
+    id: 'api-docs-demo',
+    sku: 'DEMO-001',
+    name: 'Sản phẩm thử nghiệm API',
+    brandId: BRAND_ID,
+    category: 'running',
+    tags: [],
+    price: 1000000,
+    sizes: [39],
+    image: '',
+    description: 'Sản phẩm được tạo từ API tester.',
+    rating: 0,
+    reviews: 0,
+    colors: [],
+  } },
+  {
+    label: 'Sản phẩm · Cập nhật',
+    method: 'PATCH',
+    path: `/api/products/${PRODUCT_ID}`,
+    body: { description: 'Đã cập nhật từ API tester.' },
+  },
+  {
+    label: 'Sản phẩm · Thay thế',
+    method: 'PUT',
+    path: `/api/products/${PRODUCT_ID}`,
+    body: { name: 'Tên sản phẩm cập nhật' },
+  },
+  { label: 'Sản phẩm · Xóa', method: 'DELETE', path: `/api/products/${PRODUCT_ID}` },
   { label: 'Thương hiệu · Danh sách', method: 'GET', path: '/api/brands' },
+  {
+    label: 'Thương hiệu · Tạo',
+    method: 'POST',
+    path: '/api/brands',
+    body: { id: 'brand-demo', name: 'Thương hiệu thử nghiệm' },
+  },
+  {
+    label: 'Thương hiệu · Cập nhật',
+    method: 'PUT',
+    path: `/api/brands/${BRAND_ID}`,
+    body: { name: 'KINETIC' },
+  },
+  {
+    label: 'Thương hiệu · Cập nhật một phần',
+    method: 'PATCH',
+    path: `/api/brands/${BRAND_ID}`,
+    body: { name: 'KINETIC' },
+  },
+  { label: 'Thương hiệu · Xóa', method: 'DELETE', path: '/api/brands/brand-demo' },
   { label: 'Giỏ hàng · Xem', method: 'GET', path: '/api/cart' },
   {
     label: 'Giỏ hàng · Thêm sản phẩm',
@@ -144,43 +192,6 @@ const API_EXAMPLES = [
     method: 'POST',
     path: '/api/notifications',
     body: { title: 'Thông báo mới', message: 'Nội dung thông báo.' },
-  },
-  {
-    label: 'Sản phẩm · Tạo',
-    method: 'POST',
-    path: '/api/products',
-    body: {
-      id: 'api-docs-demo',
-      sku: 'DEMO-001',
-      name: 'Sản phẩm thử nghiệm API',
-      brandId: 'kinetic',
-      category: 'running',
-      tags: [],
-      price: 1000000,
-      sizes: [39],
-      image: '',
-      description: 'Sản phẩm được tạo từ API tester.',
-      rating: 0,
-      reviews: 0,
-      colors: [],
-    },
-  },
-  {
-    label: 'Sản phẩm · Cập nhật',
-    method: 'PATCH',
-    path: `/api/products/${PRODUCT_ID}`,
-    body: { description: 'Đã cập nhật từ API tester.' },
-  },
-  {
-    label: 'Sản phẩm · Cập nhật (PUT)',
-    method: 'PUT',
-    path: `/api/products/${PRODUCT_ID}`,
-    body: { name: 'Sản phẩm cập nhật bằng PUT' },
-  },
-  {
-    label: 'Sản phẩm · Xóa',
-    method: 'DELETE',
-    path: `/api/products/${PRODUCT_ID}`,
   },
 ];
 
@@ -320,9 +331,9 @@ export default function ApiDocs() {
       if (
         result.ok &&
         requestForm.method !== 'GET' &&
-        /^\/api\/products(?:\/|$)/.test(url.pathname)
+        /^\/api\/(?:products|brands)(?:\/|$)/.test(url.pathname)
       ) {
-        dispatch(catalogApi.util.invalidateTags(['Products']));
+        dispatch(catalogApi.util.invalidateTags(['Products', 'Brands']));
       }
     } catch (error) {
       setRequestError(`Không gửi được request: ${error.message}`);

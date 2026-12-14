@@ -64,6 +64,10 @@ function loadDb() {
   const existing = getDb();
   if (!existing) return initDb();
   let migrated = false;
+  if (!Array.isArray(existing.brands)) {
+    existing.brands = clone(originalBrands);
+    migrated = true;
+  }
   if (existing.catalogVersion !== CATALOG_VERSION) {
     const products = Array.isArray(existing.products) ? existing.products : [];
     const productsById = new Map(
@@ -268,6 +272,24 @@ async function router(method, path, params, body, headers, db) {
     const p = db.products.find((x) => x.id === id);
     return p ? clone(p) : null;
   };
+  const isValidProduct = (product) =>
+    product &&
+    typeof product.id === 'string' && product.id.trim() &&
+    typeof product.sku === 'string' && product.sku.trim() &&
+    typeof product.name === 'string' && product.name.trim() &&
+    typeof product.brandId === 'string' && product.brandId.trim() &&
+    typeof product.category === 'string' && product.category.trim() &&
+    Number.isFinite(product.price) && product.price >= 0 &&
+    Array.isArray(product.tags) && product.tags.every((tag) => typeof tag === 'string') &&
+    Array.isArray(product.sizes) && product.sizes.every(Number.isFinite) &&
+    Array.isArray(product.colors) && product.colors.every((color) => typeof color === 'string');
+  const isUniqueProduct = (product, exceptId) =>
+    !db.products.some((item) =>
+      item.id !== exceptId &&
+      (item.id === product.id ||
+        (typeof item.sku === 'string' &&
+          item.sku.toLowerCase() === product.sku.toLowerCase()))
+    );
   const getAddressOwner = () => {
     const token = (headers?.authorization || '').replace(/^Bearer\s+/i, '');
     const session = db.authTokens[token];
@@ -900,30 +922,64 @@ async function router(method, path, params, body, headers, db) {
   }
 
   if (path === '/api/products' && method === 'POST') {
-    if (!body || !body.name) return error(422, 'Tên sản phẩm là bắt buộc.');
     const newProduct = {
-      id: body.id || 'product-' + Date.now(),
-      ...body,
+      ...clone(body || {}),
+      id: body?.id || `product-${crypto.randomUUID()}`,
     };
+    if (!isValidProduct(newProduct)) {
+      return error(422, 'Sản phẩm cần có id, SKU, tên, brandId, category, giá, tags, sizes và colors hợp lệ.');
+    }
+    if (!db.brands.some((brand) => brand.id === newProduct.brandId)) {
+      return error(422, 'Thương hiệu không tồn tại.');
+    }
+    if (!isUniqueProduct(newProduct)) {
+      return error(409, 'ID hoặc SKU sản phẩm đã tồn tại.');
+    }
     db.products.push(clone(newProduct));
     saveDb(db);
-    return json(201, newProduct);
+    return json(201, clone(newProduct));
   }
 
   if (prodMatch && method === 'PUT') {
     const idx = db.products.findIndex((x) => x.id === prodMatch[1]);
     if (idx < 0) return error(404, 'Không tìm thấy sản phẩm.');
-    db.products[idx] = { ...db.products[idx], ...clone(body), id: prodMatch[1] };
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return error(422, 'Dữ liệu sản phẩm không hợp lệ.');
+    }
+    const updatedProduct = { ...db.products[idx], ...clone(body), id: prodMatch[1] };
+    if (!isValidProduct(updatedProduct)) {
+      return error(422, 'Dữ liệu sản phẩm không hợp lệ.');
+    }
+    if (!db.brands.some((brand) => brand.id === updatedProduct.brandId)) {
+      return error(422, 'Thương hiệu không tồn tại.');
+    }
+    if (!isUniqueProduct(updatedProduct, prodMatch[1])) {
+      return error(409, 'SKU sản phẩm đã tồn tại.');
+    }
+    db.products[idx] = updatedProduct;
     saveDb(db);
-    return json(200, db.products[idx]);
+    return json(200, clone(db.products[idx]));
   }
 
   if (prodMatch && method === 'PATCH') {
     const idx = db.products.findIndex((x) => x.id === prodMatch[1]);
     if (idx < 0) return error(404, 'Không tìm thấy sản phẩm.');
-    Object.assign(db.products[idx], clone(body));
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return error(422, 'Dữ liệu sản phẩm không hợp lệ.');
+    }
+    const updatedProduct = { ...db.products[idx], ...clone(body) };
+    if (!isValidProduct(updatedProduct)) {
+      return error(422, 'Dữ liệu sản phẩm không hợp lệ.');
+    }
+    if (!db.brands.some((brand) => brand.id === updatedProduct.brandId)) {
+      return error(422, 'Thương hiệu không tồn tại.');
+    }
+    if (!isUniqueProduct(updatedProduct, prodMatch[1])) {
+      return error(409, 'SKU sản phẩm đã tồn tại.');
+    }
+    db.products[idx] = updatedProduct;
     saveDb(db);
-    return json(200, db.products[idx]);
+    return json(200, clone(db.products[idx]));
   }
 
   if (prodMatch && method === 'DELETE') {
@@ -938,6 +994,52 @@ async function router(method, path, params, body, headers, db) {
 
   if (path === '/api/brands' && method === 'GET') {
     return json(200, clone(db.brands));
+  }
+
+  if (path === '/api/brands' && method === 'POST') {
+    const { id, name } = body || {};
+    if (
+      typeof id !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(id.trim()) ||
+      typeof name !== 'string' || !name.trim()
+    ) {
+      return error(422, 'ID dạng slug và tên thương hiệu là bắt buộc.');
+    }
+    if (db.brands.some((brand) => brand.id === id.trim())) {
+      return error(409, 'ID thương hiệu đã tồn tại.');
+    }
+    const newBrand = { id: id.trim(), name: name.trim() };
+    db.brands.push(newBrand);
+    saveDb(db);
+    return json(201, clone(newBrand));
+  }
+
+  const brandMatch = path.match(/^\/api\/brands\/([^/]+)$/);
+  if (brandMatch && ['PUT', 'PATCH', 'DELETE'].includes(method)) {
+    let brandId;
+    try {
+      brandId = decodeURIComponent(brandMatch[1]);
+    } catch {
+      return error(400, 'ID thương hiệu không hợp lệ.');
+    }
+    const index = db.brands.findIndex((brand) => brand.id === brandId);
+    if (index < 0) return error(404, 'Không tìm thấy thương hiệu.');
+
+    if (method === 'DELETE') {
+      if (db.products.some((product) => product.brandId === brandId)) {
+        return error(409, 'Không thể xóa thương hiệu đang được sản phẩm sử dụng.');
+      }
+      db.brands.splice(index, 1);
+      saveDb(db);
+      return json(200, { deleted: true, id: brandId });
+    }
+
+    const name = body?.name;
+    if (typeof name !== 'string' || !name.trim()) {
+      return error(422, 'Tên thương hiệu là bắt buộc.');
+    }
+    db.brands[index] = { ...db.brands[index], name: name.trim() };
+    saveDb(db);
+    return json(200, clone(db.brands[index]));
   }
 
   /* ─── CART ─────────────────────────────────────────────────────── */
