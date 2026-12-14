@@ -11,6 +11,7 @@ import Pagination from '../components/common/Pagination/Pagination';
 import SearchAutocomplete from '../components/common/SearchAutocomplete/SearchAutocomplete';
 import QuickViewModal from '../components/product/QuickViewModal/QuickViewModal';
 import homepage from '../data/homepage.json';
+import matchesProductSearch from '../utils/matchesProductSearch';
 
 const PAGE_SIZE = 8;
 
@@ -35,7 +36,14 @@ function matchesStatus(product, status) {
 }
 
 export default function Products() {
-  const { getProducts, getBrands, isLoading: catalogLoading, isError: catalogError, refetch } = useCatalog();
+  const {
+    getProducts,
+    getBrands,
+    getBrandName,
+    isLoading: catalogLoading,
+    isError: catalogError,
+    refetch,
+  } = useCatalog();
   useDocumentTitle('Tất cả sản phẩm');
   const products = getProducts();
   const brands = getBrands();
@@ -174,7 +182,7 @@ export default function Products() {
           !invalidPriceRange &&
           (category === 'all' || product.category === category) &&
           (brand === 'all' || product.brandId === brand) &&
-          product.name.toLowerCase().includes(debouncedSearch.trim().toLowerCase()) &&
+          matchesProductSearch(product, debouncedSearch, getBrandName(product.brandId)) &&
           (size === 'all' || product.sizes.includes(Number(size))) &&
           (color === 'all' || product.colors.includes(color)) &&
           matchesStatus(product, status) &&
@@ -186,6 +194,7 @@ export default function Products() {
       category,
       color,
       debouncedSearch,
+      getBrandName,
       invalidPriceRange,
       maxPriceValue,
       minPriceValue,

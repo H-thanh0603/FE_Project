@@ -145,6 +145,20 @@ test('catalog fake API đọc seed ban đầu, CRUD sản phẩm/thương hiệu
     assert.equal(brands.status, 200);
     assert.equal(brands.data.length, 5);
 
+    const kineticProducts = await request({
+      method: 'GET',
+      url: '/api/product/kinetic',
+    });
+    assert.equal(kineticProducts.status, 200);
+    assert.ok(kineticProducts.data.length > 0);
+    assert.ok(kineticProducts.data.every((product) => product.brandId === 'kinetic'));
+
+    const productsForUnknownBrand = await request({
+      method: 'GET',
+      url: '/api/product/unknown-brand',
+    });
+    assert.deepEqual(productsForUnknownBrand.data, []);
+
     const createdBrand = await request({
       method: 'POST',
       url: '/api/brands',

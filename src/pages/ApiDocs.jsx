@@ -5,6 +5,19 @@ import useDocumentTitle from '../hooks/useDocumentTitle';
 import './ApiDocs.css';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+const API_MODULES = [
+  { value: 'all', label: 'Tất cả module' },
+  { value: 'Users', label: 'Users' },
+  { value: 'Auth', label: 'Auth' },
+  { value: 'Địa chỉ', label: 'Địa chỉ' },
+  { value: 'Sản phẩm', label: 'Sản phẩm' },
+  { value: 'Thương hiệu', label: 'Thương hiệu' },
+  { value: 'Giỏ hàng', label: 'Giỏ hàng' },
+  { value: 'Đơn hàng', label: 'Đơn hàng' },
+  { value: 'Đánh giá', label: 'Đánh giá' },
+  { value: 'Mã giảm giá', label: 'Mã giảm giá' },
+  { value: 'Thông báo', label: 'Thông báo' },
+];
 const PRODUCT_ID = 'kinetic-phantom-velocity';
 const BRAND_ID = 'kinetic';
 const ADDRESS_ID = 'replace-with-address-id';
@@ -96,6 +109,7 @@ const API_EXAMPLES = [
   },
   { label: 'Sản phẩm · Danh sách', method: 'GET', path: '/api/products' },
   { label: 'Sản phẩm · Chi tiết', method: 'GET', path: `/api/products/${PRODUCT_ID}` },
+  { label: 'Sản phẩm · Theo thương hiệu (brandId)', method: 'GET', path: `/api/product/${BRAND_ID}` },
   { label: 'Sản phẩm · Tạo', method: 'POST', path: '/api/products', body: {
     id: 'api-docs-demo',
     sku: 'DEMO-001',
@@ -246,6 +260,15 @@ export default function ApiDocs() {
   const [response, setResponse] = useState(null);
   const [requestError, setRequestError] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [exampleModule, setExampleModule] = useState('all');
+  const [exampleMethod, setExampleMethod] = useState('all');
+  const [selectedExample, setSelectedExample] = useState('');
+  const filteredExamples = API_EXAMPLES
+    .map((example, index) => ({ example, index }))
+    .filter(({ example }) => (
+      (exampleModule === 'all' || example.label.split(' · ')[0] === exampleModule) &&
+      (exampleMethod === 'all' || example.method === exampleMethod)
+    ));
 
   const handleLogin = (event) => {
     event.preventDefault();
@@ -258,7 +281,9 @@ export default function ApiDocs() {
   };
 
   const applyExample = (event) => {
-    const example = API_EXAMPLES[Number(event.target.value)];
+    const selectedIndex = event.target.value;
+    setSelectedExample(selectedIndex);
+    const example = API_EXAMPLES[Number(selectedIndex)];
     if (!example) return;
     setRequestForm((current) => ({
       ...current,
@@ -410,15 +435,50 @@ export default function ApiDocs() {
         </header>
 
         <form className="api-docs-request form" onSubmit={sendRequest}>
+          <div className="api-docs-example-filters">
+            <label>
+              Lọc theo module
+              <select
+                className="input"
+                value={exampleModule}
+                onChange={(event) => {
+                  setExampleModule(event.target.value);
+                  setSelectedExample('');
+                }}
+              >
+                {API_MODULES.map((module) => (
+                  <option key={module.value} value={module.value}>{module.label}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Lọc theo method
+              <select
+                className="input"
+                value={exampleMethod}
+                onChange={(event) => {
+                  setExampleMethod(event.target.value);
+                  setSelectedExample('');
+                }}
+              >
+                <option value="all">Tất cả method</option>
+                {METHODS.map((method) => <option key={method}>{method}</option>)}
+              </select>
+            </label>
+          </div>
+
           <label>
             Ví dụ endpoint
-            <select className="input" defaultValue="" onChange={applyExample}>
+            <select className="input" value={selectedExample} onChange={applyExample}>
               <option value="" disabled>Chọn endpoint mẫu</option>
-              {API_EXAMPLES.map((example, index) => (
+              {filteredExamples.map(({ example, index }) => (
                 <option key={`${example.method}-${example.path}`} value={index}>
                   {example.method} {example.path} — {example.label}
                 </option>
               ))}
+              {filteredExamples.length === 0 && (
+                <option value="no-match" disabled>Không có endpoint phù hợp</option>
+              )}
             </select>
           </label>
 

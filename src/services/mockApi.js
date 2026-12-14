@@ -914,6 +914,12 @@ async function router(method, path, params, body, headers, db) {
     return json(200, list);
   }
 
+  const productsByBrandMatch = path.match(/^\/api\/product\/([^/]+)$/);
+  if (productsByBrandMatch && method === 'GET') {
+    const brandId = productsByBrandMatch[1];
+    return json(200, clone(db.products.filter((product) => product.brandId === brandId)));
+  }
+
   const prodMatch = path.match(/^\/api\/products\/(.+)$/);
   if (prodMatch && method === 'GET') {
     const product = findProduct(prodMatch[1]);
