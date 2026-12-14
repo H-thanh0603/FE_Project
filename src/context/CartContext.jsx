@@ -1,10 +1,18 @@
-import { useCallback } from 'react';
+import { useCallback, useEffect } from 'react';
 import { useDispatch, useSelector, useStore } from 'react-redux';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { cartActions } from '../store/cartSlice';
 import { calculateItemCount, calculateTotal } from '../services/cartService';
 import { calculateDiscount } from '../services/couponService';
-import { useValidateCouponMutation } from '../services/couponsApi';
+import {
+  useAddCartItemMutation,
+  useApplyCartCouponMutation,
+  useClearRemoteCartMutation,
+  useGetCartQuery,
+  useRemoveCartCouponMutation,
+  useRemoveCartItemMutation,
+  useUpdateCartItemMutation,
+} from '../services/cartApi';
 import { getSizeStock } from '../services/stockService';
 import useCatalog from '../hooks/useCatalog';
 import { useAuth } from './AuthContext';
@@ -13,118 +21,283 @@ import { useToast } from './ToastContext';
 const normalizeColorway = (colorway) =>
   typeof colorway === 'string' ? colorway : colorway?.name ?? null;
 
-// Giữ API useCart cho các màn hình hiện có; trạng thái nằm trong Redux.
+const getApiError = (error, fallback) =>
+  error?.data?.error || error?.error || fallback;
+
 export function useCart() {
   const dispatch = useDispatch();
   const store = useStore();
   const navigate = useNavigate();
   const location = useLocation();
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  const ownerId = user?.id ?? null;
   const { getProductById } = useCatalog();
   const { showToast, dismissToast } = useToast();
-  const [validateCouponRequest] = useValidateCouponMutation();
+  const {
+    currentData: remoteCart,
+    isLoading: isCartLoading,
+    isError: isCartError,
+    error: cartError,
+    refetch: refetchCart,
+  } = useGetCartQuery(ownerId, {
+    skip: loading || !ownerId,
+    refetchOnMountOrArgChange: true,
+  });
+  const [addCartItemRequest] = useAddCartItemMutation();
+  const [updateCartItemRequest] = useUpdateCartItemMutation();
+  const [removeCartItemRequest] = useRemoveCartItemMutation();
+  const [clearRemoteCartRequest] = useClearRemoteCartMutation();
+  const [applyCartCouponRequest] = useApplyCartCouponMutation();
+  const [removeCartCouponRequest] = useRemoveCartCouponMutation();
   const { items, coupon, isDrawerOpen } = useSelector((state) => state.cart);
+
+  useEffect(() => {
+    if (remoteCart && ownerId) {
+      dispatch(cartActions.syncCart(remoteCart));
+    }
+  }, [dispatch, ownerId, remoteCart]);
+
   const total = calculateTotal(items);
   const openDrawer = useCallback(() => dispatch(cartActions.openDrawer()), [dispatch]);
   const closeDrawer = useCallback(() => dispatch(cartActions.closeDrawer()), [dispatch]);
 
   const getMaxQuantityForItem = useCallback(
     (id, size, colorway = null) => {
-      const product = getProductById(id);
-      if (!product) return Infinity;
-      const available = getSizeStock(product, size);
       const colorwayName = normalizeColorway(colorway);
-      const otherQty = store.getState().cart.items.reduce((sum, entry) => {
-        if (entry.id === id && entry.size === size && (entry.colorway ?? null) !== colorwayName) {
-          return sum + entry.quantity;
-        }
-        return sum;
-      }, 0);
+      const matchingItems = store.getState().cart.items.filter(
+        (entry) => entry.id === id && entry.size === size,
+      );
+      const currentItem = matchingItems.find(
+        (entry) => (entry.colorway ?? null) === colorwayName,
+      );
+      const product = getProductById(id);
+      if (!product) return currentItem?.quantity ?? 0;
+      const available = getSizeStock(product, size);
+      const otherQty = matchingItems.reduce(
+        (sum, entry) => sum + (entry === currentItem ? 0 : entry.quantity),
+        0,
+      );
       return Math.max(0, available - otherQty);
     },
     [getProductById, store],
   );
 
-  const removeItem = (id, size, colorway = null) => {
-    const colorwayName = normalizeColorway(colorway);
-    const item = store.getState().cart.items.find((entry) =>
-      entry.id === id && entry.size === size && (entry.colorway ?? null) === colorwayName,
+  const restoreRemoval = async (undoId) => {
+    const removal = store.getState().cart.pendingRemovals.find(
+      (entry) => entry.undoId === undoId,
     );
-    if (!item) return;
-    const expiresAt = Date.now() + 5000;
-    const undoId = showToast(`Đã xóa ${item.name} khỏi giỏ.`, 'info', {
-      duration: 5000,
-      action: {
-        label: 'Hoàn tác',
-        onClick: () => dispatch(cartActions.undoRemove({ undoId, now: Date.now() })),
-      },
-      onDismiss: () => dispatch(cartActions.forgetRemoval(undoId)),
-    });
-    dispatch(cartActions.removeItem({ id, size, colorway: colorwayName, undoId, expiresAt }));
+    if (!removal || Date.now() >= removal.expiresAt || !ownerId) return;
+
+    try {
+      const result = await addCartItemRequest({
+        ownerId,
+        productId: removal.item.id,
+        size: removal.item.size,
+        quantity: removal.item.quantity,
+        colorway: removal.item.colorway ?? null,
+      }).unwrap();
+      dispatch(cartActions.syncCart(result.cart));
+      if (result.capped) {
+        showToast(`Đã khôi phục ${result.added} đôi; tồn kho hiện chỉ còn ${result.available} đôi.`, 'info');
+      }
+
+      if (removal.coupon) {
+        try {
+          const cart = await applyCartCouponRequest({
+            ownerId,
+            code: removal.coupon.code,
+          }).unwrap();
+          dispatch(cartActions.syncCart(cart));
+        } catch (error) {
+          showToast(getApiError(error, 'Không thể khôi phục mã giảm giá.'), 'info');
+        }
+      }
+    } catch (error) {
+      showToast(getApiError(error, 'Không thể hoàn tác xóa sản phẩm.'), 'error');
+    } finally {
+      dispatch(cartActions.forgetRemoval(undoId));
+    }
   };
 
-  const addItem = (product, size, quantity = 1, colorway = null) => {
-    if (!user) {
+  const removeItem = async (id, size, colorway = null) => {
+    if (!ownerId) return { ok: false, error: 'Vui lòng đăng nhập để sử dụng giỏ hàng.' };
+    const colorwayName = normalizeColorway(colorway);
+    const item = store.getState().cart.items.find(
+      (entry) =>
+        entry.id === id &&
+        entry.size === size &&
+        (entry.colorway ?? null) === colorwayName,
+    );
+    if (!item?.lineId) return { ok: false, error: 'Không tìm thấy sản phẩm trong giỏ.' };
+
+    try {
+      const cart = await removeCartItemRequest({
+        ownerId,
+        lineId: item.lineId,
+      }).unwrap();
+      const expiresAt = Date.now() + 5000;
+      const undoId = showToast(`Đã xóa ${item.name} khỏi giỏ.`, 'info', {
+        duration: 5000,
+        action: {
+          label: 'Hoàn tác',
+          onClick: () => restoreRemoval(undoId),
+        },
+        onDismiss: () => dispatch(cartActions.forgetRemoval(undoId)),
+      });
+      dispatch(cartActions.removeItem({
+        id,
+        size,
+        colorway: colorwayName,
+        undoId,
+        expiresAt,
+      }));
+      dispatch(cartActions.syncCart(cart));
+      return { ok: true };
+    } catch (error) {
+      const message = getApiError(error, 'Không thể xóa sản phẩm khỏi giỏ.');
+      showToast(message, 'error');
+      return { ok: false, error: message };
+    }
+  };
+
+  const addItem = async (product, size, quantity = 1, colorway = null) => {
+    if (!ownerId) {
       const next = `${location.pathname}${location.search}`;
       showToast('Vui lòng đăng nhập để thêm sản phẩm vào giỏ hàng.', 'info');
       navigate(`/login?next=${encodeURIComponent(next)}`);
       return { ok: false, added: 0, available: 0, requiresAuth: true };
     }
-    if (!product || size == null || !Number.isInteger(quantity) || quantity <= 0) {
+    if (!product?.id || size == null || !Number.isInteger(quantity) || quantity <= 0) {
       return { ok: false, added: 0, available: 0, error: 'Thông tin sản phẩm chưa hợp lệ.' };
     }
-    const catalogProduct = getProductById(product.id) ?? product;
-    const available = getSizeStock(catalogProduct, size);
-    if (available <= 0) {
+
+    try {
+      const result = await addCartItemRequest({
+        ownerId,
+        productId: product.id,
+        size,
+        quantity,
+        colorway: normalizeColorway(colorway),
+      }).unwrap();
+      dispatch(cartActions.syncCart(result.cart));
+      return {
+        ok: true,
+        added: result.added,
+        available: result.available,
+        capped: result.capped,
+      };
+    } catch (error) {
       return {
         ok: false,
         added: 0,
-        available: 0,
-        error: `Size ${size} hiện đã hết hàng.`,
+        available: error?.data?.available ?? 0,
+        error: getApiError(error, 'Không thể thêm sản phẩm vào giỏ.'),
       };
     }
-    const inCartQty = store.getState().cart.items.reduce((sum, entry) => (
-      entry.id === product.id && entry.size === size ? sum + entry.quantity : sum
-    ), 0);
-    const remaining = available - inCartQty;
-    if (remaining <= 0) {
-      return {
-        ok: false,
-        added: 0,
-        available,
-        error: `Bạn đã chọn tối đa ${available} đôi size ${size} hiện có trong kho.`,
-      };
-    }
-    const safeQty = Math.min(quantity, remaining);
-    dispatch(cartActions.addItem({ product, size, quantity: safeQty, colorway }));
-    return { ok: true, added: safeQty, available, capped: safeQty < quantity };
   };
 
-  const updateQuantity = (id, size, quantity, colorway = null) => {
+  const updateQuantity = async (id, size, quantity, colorway = null) => {
     if (Number.isInteger(quantity) && quantity <= 0) {
-      removeItem(id, size, colorway);
-      return { ok: true };
+      return removeItem(id, size, colorway);
     }
+    if (!ownerId) return { ok: false, error: 'Vui lòng đăng nhập để sử dụng giỏ hàng.' };
+
+    const colorwayName = normalizeColorway(colorway);
+    const item = store.getState().cart.items.find(
+      (entry) =>
+        entry.id === id &&
+        entry.size === size &&
+        (entry.colorway ?? null) === colorwayName,
+    );
+    if (!item?.lineId) return { ok: false, error: 'Không tìm thấy sản phẩm trong giỏ.' };
+
     const product = getProductById(id);
-    if (product) {
-      const available = getSizeStock(product, size);
-      const maxForEntry = getMaxQuantityForItem(id, size, colorway);
-      if (quantity > maxForEntry) {
-        if (maxForEntry > 0) {
-          dispatch(cartActions.updateQuantity({ id, size, quantity: maxForEntry, colorway }));
+    const maxForEntry = getMaxQuantityForItem(id, size, colorway);
+    if (product && quantity > maxForEntry) {
+      if (maxForEntry > 0) {
+        try {
+          const cart = await updateCartItemRequest({
+            ownerId,
+            lineId: item.lineId,
+            quantity: maxForEntry,
+          }).unwrap();
+          dispatch(cartActions.syncCart(cart));
+        } catch (error) {
+          showToast(getApiError(error, 'Không thể cập nhật số lượng.'), 'error');
+          return { ok: false };
         }
-        showToast(`Chỉ còn ${available} đôi size ${size} trong kho.`, 'info');
-        return { ok: false, available };
       }
+      showToast(`Chỉ còn ${getSizeStock(product, size)} đôi size ${size} trong kho.`, 'info');
+      return { ok: false, available: getSizeStock(product, size) };
     }
-    dispatch(cartActions.updateQuantity({ id, size, quantity, colorway }));
-    return { ok: true };
+
+    try {
+      const cart = await updateCartItemRequest({
+        ownerId,
+        lineId: item.lineId,
+        quantity,
+      }).unwrap();
+      dispatch(cartActions.syncCart(cart));
+      return { ok: true };
+    } catch (error) {
+      const message = getApiError(error, 'Không thể cập nhật số lượng.');
+      showToast(message, 'error');
+      return { ok: false, error: message };
+    }
+  };
+
+  const clearCart = async () => {
+    if (!ownerId) return { ok: false, error: 'Vui lòng đăng nhập để sử dụng giỏ hàng.' };
+    try {
+      const cart = await clearRemoteCartRequest({ ownerId }).unwrap();
+      dispatch(cartActions.syncCart(cart));
+      for (const removal of store.getState().cart.pendingRemovals) {
+        dismissToast(removal.undoId);
+      }
+      dispatch(cartActions.clearCart());
+      return { ok: true };
+    } catch (error) {
+      const message = getApiError(error, 'Không thể xóa giỏ hàng.');
+      showToast(message, 'error');
+      return { ok: false, error: message };
+    }
+  };
+
+  const applyCoupon = async (code) => {
+    if (!ownerId) return { ok: false, error: 'Vui lòng đăng nhập để sử dụng giỏ hàng.' };
+    try {
+      const cart = await applyCartCouponRequest({ ownerId, code }).unwrap();
+      dispatch(cartActions.syncCart(cart));
+      return { ok: true, coupon: cart.coupon };
+    } catch (error) {
+      return {
+        ok: false,
+        error: getApiError(error, 'Không thể áp dụng mã giảm giá.'),
+      };
+    }
+  };
+
+  const removeCoupon = async () => {
+    if (!ownerId) return { ok: false, error: 'Vui lòng đăng nhập để sử dụng giỏ hàng.' };
+    try {
+      const cart = await removeCartCouponRequest({ ownerId }).unwrap();
+      dispatch(cartActions.syncCart(cart));
+      return { ok: true };
+    } catch (error) {
+      const message = getApiError(error, 'Không thể bỏ mã giảm giá.');
+      showToast(message, 'error');
+      return { ok: false, error: message };
+    }
   };
 
   return {
     items,
     coupon,
     isDrawerOpen,
+    isCartLoading,
+    isCartError,
+    cartError,
+    refetchCart,
     total,
     itemCount: calculateItemCount(items),
     discount: calculateDiscount(coupon, total),
@@ -132,26 +305,9 @@ export function useCart() {
     addItem,
     updateQuantity,
     removeItem,
-    clearCart: () => {
-      for (const removal of store.getState().cart.pendingRemovals) dismissToast(removal.undoId);
-      dispatch(cartActions.clearCart());
-    },
-    applyCoupon: async (code) => {
-      try {
-        const result = await validateCouponRequest({ code, subtotal: total }).unwrap();
-        if (result?.coupon) {
-          dispatch(cartActions.setCoupon(result.coupon));
-          return { ok: true, coupon: result.coupon };
-        }
-        return { ok: false, error: 'Không thể áp dụng mã giảm giá.' };
-      } catch (err) {
-        return {
-          ok: false,
-          error: err?.data?.error || 'Không kiểm tra được mã giảm giá. Vui lòng thử lại.',
-        };
-      }
-    },
-    removeCoupon: () => dispatch(cartActions.setCoupon(null)),
+    clearCart,
+    applyCoupon,
+    removeCoupon,
     openDrawer,
     closeDrawer,
   };

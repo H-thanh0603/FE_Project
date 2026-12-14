@@ -21,6 +21,7 @@ const API_MODULES = [
 const PRODUCT_ID = 'kinetic-phantom-velocity';
 const BRAND_ID = 'kinetic';
 const ADDRESS_ID = 'replace-with-address-id';
+const CART_LINE_ID = 'replace-with-cart-line-id';
 
 const API_EXAMPLES = [
   { label: 'Users · Danh sách tài khoản', method: 'GET', path: '/api/users' },
@@ -158,20 +159,36 @@ const API_EXAMPLES = [
     body: { name: 'KINETIC' },
   },
   { label: 'Thương hiệu · Xóa', method: 'DELETE', path: '/api/brands/brand-demo' },
-  { label: 'Giỏ hàng · Xem', method: 'GET', path: '/api/cart' },
+  { label: 'Giỏ hàng · Xem', method: 'GET', path: '/api/cart', auth: true },
   {
     label: 'Giỏ hàng · Thêm sản phẩm',
     method: 'POST',
     path: '/api/cart/items',
-    body: { productId: PRODUCT_ID, size: 40, color: 'Black', quantity: 1 },
+    auth: true,
+    body: { productId: PRODUCT_ID, size: 40, quantity: 1 },
   },
   {
     label: 'Giỏ hàng · Cập nhật item',
     method: 'PATCH',
-    path: '/api/cart/items/replace-with-cart-item-id',
+    path: `/api/cart/items/${CART_LINE_ID}`,
+    auth: true,
     body: { quantity: 2 },
   },
-  { label: 'Giỏ hàng · Xóa item', method: 'DELETE', path: '/api/cart/items/replace-with-cart-item-id' },
+  {
+    label: 'Giỏ hàng · Xóa item',
+    method: 'DELETE',
+    path: `/api/cart/items/${CART_LINE_ID}`,
+    auth: true,
+  },
+  { label: 'Giỏ hàng · Xóa toàn bộ', method: 'DELETE', path: '/api/cart', auth: true },
+  {
+    label: 'Giỏ hàng · Áp mã giảm giá',
+    method: 'POST',
+    path: '/api/cart/coupon',
+    auth: true,
+    body: { code: 'WELCOME10' },
+  },
+  { label: 'Giỏ hàng · Bỏ mã giảm giá', method: 'DELETE', path: '/api/cart/coupon', auth: true },
   { label: 'Đơn hàng · Danh sách', method: 'GET', path: '/api/orders' },
   {
     label: 'Đơn hàng · Tạo',
@@ -359,6 +376,9 @@ export default function ApiDocs() {
         /^\/api\/(?:products|brands)(?:\/|$)/.test(url.pathname)
       ) {
         dispatch(catalogApi.util.invalidateTags(['Products', 'Brands']));
+      }
+      if (result.ok && /^\/api\/cart(?:\/|$)/.test(url.pathname)) {
+        dispatch(catalogApi.util.invalidateTags(['Cart']));
       }
     } catch (error) {
       setRequestError(`Không gửi được request: ${error.message}`);

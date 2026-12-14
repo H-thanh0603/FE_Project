@@ -29,7 +29,10 @@ export const ordersApi = catalogApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: [{ type: 'Order', id: 'LIST' }],
+      invalidatesTags: (_result, _error, { userId }) => [
+        { type: 'Order', id: 'LIST' },
+        ...(userId ? [{ type: 'Cart', id: userId }] : [{ type: 'Cart' }]),
+      ],
     }),
     updateOrderStatus: builder.mutation({
       query: ({ id, status, userId }) => ({

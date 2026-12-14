@@ -19,6 +19,10 @@ export default function MiniCartDrawer() {
     getMaxQuantityForItem,
     isDrawerOpen,
     closeDrawer,
+    isCartLoading,
+    isCartError,
+    cartError,
+    refetchCart,
   } = useCart();
   const location = useLocation();
   const drawerRef = useRef(null);
@@ -84,14 +88,25 @@ export default function MiniCartDrawer() {
         </div>
         <ToastStack />
 
-        {items.length > 0 && (
+        {!isCartLoading && !isCartError && items.length > 0 && (
           <div className="mini-cart-shipping">
             <FreeShippingProgress subtotal={total} />
           </div>
         )}
 
         <div className="mini-cart-body">
-          {items.length === 0 ? (
+          {isCartLoading ? (
+            <div className="mini-cart-empty">
+              <p>Đang tải giỏ hàng...</p>
+            </div>
+          ) : isCartError ? (
+            <div className="mini-cart-empty">
+              <p>{cartError?.data?.error || 'Không tải được giỏ hàng.'}</p>
+              <button type="button" className="btn btn--outline" onClick={refetchCart}>
+                Thử lại
+              </button>
+            </div>
+          ) : items.length === 0 ? (
             <div className="mini-cart-empty">
               <span className="icon">shopping_bag</span>
               <p>Giỏ hàng của bạn đang trống.</p>
@@ -107,6 +122,7 @@ export default function MiniCartDrawer() {
                   : `/products/${item.id}`;
                 const maxQuantity = getMaxQuantityForItem(item.id, item.size, item.colorway);
                 const atStockLimit = Number.isFinite(maxQuantity) && item.quantity >= maxQuantity;
+                const overStock = Number.isFinite(maxQuantity) && item.quantity > maxQuantity;
                 return (
                   <li
                     key={`${item.id}-${item.size}-${item.colorway ?? ''}`}
@@ -152,6 +168,13 @@ export default function MiniCartDrawer() {
                           </>
                         )}
                       </div>
+                      {(item.unavailable || overStock) && (
+                        <p className="form-error" role="status">
+                          {item.unavailable
+                            ? 'Sản phẩm hoặc kích cỡ này không còn kinh doanh.'
+                            : 'Số lượng vượt tồn kho hiện tại.'}
+                        </p>
+                      )}
 
                       <div className="mini-cart-item-bottom">
                         <div className="mini-cart-qty">

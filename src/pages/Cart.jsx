@@ -4,10 +4,43 @@ import CartItem from '../components/cart/CartItem/CartItem';
 import CartSummary from '../components/cart/CartSummary/CartSummary';
 import FreeShippingProgress from '../components/cart/FreeShippingProgress/FreeShippingProgress';
 import useDocumentTitle from '../hooks/useDocumentTitle';
+import Loading from '../components/common/Loading/Loading';
 
 export default function Cart() {
   useDocumentTitle('Giỏ hàng');
-  const { items, updateQuantity, removeItem, total, clearCart, discount, getMaxQuantityForItem } = useCart();
+  const {
+    items,
+    updateQuantity,
+    removeItem,
+    total,
+    clearCart,
+    discount,
+    getMaxQuantityForItem,
+    isCartLoading,
+    isCartError,
+    cartError,
+    refetchCart,
+  } = useCart();
+
+  if (isCartLoading) {
+    return <Loading message="Đang tải giỏ hàng..." fullPage />;
+  }
+
+  if (isCartError) {
+    return (
+      <div className="container">
+        <div className="page">
+          <h1 className="section-title">Không tải được giỏ hàng</h1>
+          <div className="empty-state">
+            <p>{cartError?.data?.error || 'Vui lòng thử lại sau.'}</p>
+            <button type="button" className="btn btn--dark" onClick={refetchCart}>
+              Thử lại
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (items.length === 0) {
     return (

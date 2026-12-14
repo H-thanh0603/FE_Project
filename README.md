@@ -27,10 +27,10 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | Giao diện trang chủ theo thiết kế Kinetic | ✅ | Hero, danh mục lọc sản phẩm, flash drop + countdown, tabs sản phẩm, công nghệ, cam kết, cộng đồng, newsletter |
 | Banner trang chủ liên kết chi tiết | ✅ | Ảnh Hero và Flash Drop mở đúng trang sản phẩm tương ứng |
 | Dữ liệu sản phẩm & thương hiệu JSON | ✅ | `src/data/`, 26 sản phẩm thuộc 5 thương hiệu; danh mục và nhãn được chuẩn hóa |
-| Giỏ hàng & Mini Cart Drawer (thêm / sửa / xóa, lưu LocalStorage) | ✅ | Redux `cartSlice`; hook `useCart` giữ nguyên cách gọi cho các component |
-| Hoàn tác xóa sản phẩm khỏi giỏ | ✅ | Toast có nút Hoàn tác trong 5 giây trên trang giỏ hàng và mini cart; khôi phục size, phối màu, số lượng; hết hiệu lực khi tải lại trang, xóa toàn bộ giỏ hoặc đặt hàng |
+| Giỏ hàng & Mini Cart Drawer (thêm / sửa / xóa) | ✅ | RTK Query gọi fake API có Bearer token; mock DB lưu riêng từng tài khoản, Redux giữ trạng thái giao diện |
+| Hoàn tác xóa sản phẩm khỏi giỏ | ✅ | Gọi fake API để khôi phục size, phối màu, số lượng trong 5 giây; hết hiệu lực khi tải lại trang, xóa toàn bộ giỏ hoặc đặt hàng |
 | Giao tiếp API & cache danh mục | ✅ | UI lấy sản phẩm/thương hiệu qua Fetch API + RTK Query; MSW trả dữ liệu từ mock DB trong trình duyệt, có trạng thái tải / lỗi / thử lại |
-| API Docs & Tester | ✅ | `/dev/api-docs` có ví dụ cho các endpoint mock, bao gồm CRUD sản phẩm/thương hiệu, auth, hồ sơ, sổ địa chỉ và `GET /api/users` |
+| API Docs & Tester | ✅ | `/dev/api-docs` có ví dụ cho các endpoint mock, bao gồm CRUD sản phẩm/thương hiệu, auth, hồ sơ, sổ địa chỉ, giỏ hàng/voucher và `GET /api/users` |
 | Danh sách yêu thích | ✅ | `WishlistContext`, tích hợp nút tim trên thẻ sản phẩm |
 | Sản phẩm đã xem gần đây | ✅ | Lưu tối đa 8 sản phẩm trong LocalStorage; hiển thị ở trang chủ và chi tiết |
 | Tìm kiếm, lọc theo thương hiệu, danh mục, giá, size, màu và khuyến mãi | ✅ | `ProductFilter`, đồng bộ toàn bộ tham số lọc/sắp xếp/trang lên URL query |
@@ -68,7 +68,7 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | [React](https://react.dev/) | Thư viện xây dựng giao diện (phiên bản theo `package.json`) |
 | [Vite](https://vite.dev/) | Công cụ build và dev server |
 | [React Router](https://reactrouter.com/) | Điều hướng giữa các trang |
-| [Redux Toolkit](https://redux-toolkit.js.org/) + React Redux | Quản lý giỏ hàng, coupon, trạng thái drawer; hỗ trợ Redux DevTools |
+| [Redux Toolkit](https://redux-toolkit.js.org/) + React Redux | RTK Query gọi cart API; Redux giữ cache giao diện và trạng thái drawer |
 | [RTK Query](https://redux-toolkit.js.org/rtk-query/overview) + Fetch API | Gọi API sản phẩm / thương hiệu, cache response và quản lý trạng thái request |
 | [MSW](https://mswjs.io/docs/integrations/browser/) | Giả lập HTTP bằng Service Worker, dùng lại router `mockApi.js` |
 | [Context API](https://react.dev/learn/scaling-up-with-reducer-and-context) | Yêu thích, tài khoản và các trạng thái dùng chung còn lại |
@@ -141,6 +141,7 @@ FE_Project/
 │   │
 │   ├── services/            # Truy xuất và xử lý dữ liệu
 │   │   ├── productService.js    # RTK Query endpoints gọi GET products / brands
+│   │   ├── cartApi.js           # RTK Query giỏ hàng, coupon và mutations
 │   │   ├── authService.js       # Đăng ký, đăng nhập, hồ sơ và mật khẩu qua fake API
 │   │   ├── addressService.js    # Sổ địa chỉ qua fake API
 │   │   ├── apiConfig.js         # Cấu hình API base URL và MSW
@@ -151,7 +152,7 @@ FE_Project/
 │   │   ├── reviewService.js     # Lưu / đọc đánh giá sản phẩm
 │   │   └── stockService.js      # Tồn kho theo size & đăng ký báo có hàng
 │   │
-│   ├── store/               # Redux store, cartSlice, lưu / khôi phục giỏ hàng
+│   ├── store/               # Redux store và trạng thái giao diện giỏ hàng
 │   ├── mocks/               # MSW browser worker, kết nối request với mockApi.js
 │   ├── data/                # Dữ liệu JSON mô phỏng
 │   │   ├── products.json        # Danh sách giày
@@ -220,9 +221,9 @@ Sau đó mở địa chỉ mà Vite hiển thị trên terminal — thông thư�
 ### Kiểm tra API và Redux trong 1 phút
 
 1. Chạy `npm run dev`, mở `/products`.
-2. Mở DevTools → Network → Fetch/XHR: xem `GET /api/products` và `GET /api/brands` trả JSON với status `200` qua Service Worker.
-3. Thêm một sản phẩm vào giỏ, mở Redux DevTools nếu đã cài extension: xem action `cart/addItem` và state `cart` / `catalogApi`.
-4. Tải lại trang: số lượng và coupon được khôi phục từ LocalStorage.
+2. Đăng nhập, mở DevTools → Network → Fetch/XHR: xem `GET /api/products`, `GET /api/brands` và `GET /api/cart` trả JSON với status `200` qua Service Worker.
+3. Thêm/cập nhật/xóa sản phẩm: các request `/api/cart/*` dùng Bearer token; giỏ hàng và coupon được lưu trong mock DB theo tài khoản.
+4. Tải lại trang: giỏ hàng được tải lại từ fake API; dữ liệu không đồng bộ giữa thiết bị hay trình duyệt khác.
 
 Luồng dữ liệu: component → `useCatalog` → cache RTK Query → Fetch API → MSW → router `mockApi.js` → JSON / LocalStorage. `CatalogGate` đợi tải xong trước khi hiển thị ứng dụng và cung cấp nút **Thử lại** khi request lỗi.
 

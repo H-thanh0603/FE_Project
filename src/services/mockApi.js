@@ -10,9 +10,15 @@
 
 import originalProducts from '../data/products.json';
 import originalBrands from '../data/brands.json';
-import { COUPONS } from './couponService.js';
+import { calculateDiscount, COUPONS, validateCoupon } from './couponService.js';
+import {
+  calculateShippingCost,
+  calculateTotal,
+  getShippingMethod,
+} from './cartService.js';
 import { INITIAL_REVIEWS } from './reviewService.js';
 import { hashPassword, verifyPassword } from './authCrypto.js';
+import { getSizeStock } from './stockService.js';
 import { STORAGE_KEYS } from '../utils/constants.js';
 import { isEmail, isPhone } from '../utils/validators.js';
 
@@ -45,7 +51,7 @@ function initDb() {
       originalProducts.map((product) => [product.id, normalizeImagePath(product.image)]),
     ),
     brands: originalBrands,
-    cart: { items: [] },
+    carts: {},
     orders: [],
     reviews: clone(INITIAL_REVIEWS),
     reviewsSeeded: true,
@@ -195,6 +201,10 @@ function loadDb() {
     existing.resetTokens = {};
     migrated = true;
   }
+  if (!existing.carts || typeof existing.carts !== 'object' || Array.isArray(existing.carts)) {
+    existing.carts = {};
+    migrated = true;
+  }
   const legacyDemoUser = users.find((user) =>
     user.id === 'user-1' &&
     user.email?.toLowerCase() === 'user@example.com' &&
@@ -290,7 +300,7 @@ async function router(method, path, params, body, headers, db) {
         (typeof item.sku === 'string' &&
           item.sku.toLowerCase() === product.sku.toLowerCase()))
     );
-  const getAddressOwner = () => {
+  const getAuthenticatedOwner = () => {
     const token = (headers?.authorization || '').replace(/^Bearer\s+/i, '');
     const session = db.authTokens[token];
     const userId = typeof session === 'string' ? session : session?.userId;
@@ -313,6 +323,114 @@ async function router(method, path, params, body, headers, db) {
     typeof address.phone === 'string' &&
     typeof address.address === 'string' &&
     (address.isDefault === undefined || typeof address.isDefault === 'boolean');
+  const normalizeCartColorway = (colorway) =>
+    typeof colorway === 'string' ? colorway : colorway?.name ?? null;
+  const getCartForOwner = (userId) => {
+    const storage = getStorage();
+    const legacyCartKey = `${STORAGE_KEYS.CART}:${userId}`;
+    const legacyCouponKey = `${STORAGE_KEYS.COUPON}:${userId}`;
+
+    if (!Object.hasOwn(db.carts, userId)) {
+      let legacyItems = [];
+      let legacyCoupon = null;
+      try {
+        const rawItems = storage?.getItem(legacyCartKey);
+        const rawCoupon = storage?.getItem(legacyCouponKey);
+        if (rawItems !== null && rawItems !== undefined) {
+          legacyItems = JSON.parse(rawItems);
+          if (!Array.isArray(legacyItems)) {
+            return { response: error(500, 'Dữ liệu giỏ hàng cũ không đúng định dạng.') };
+          }
+        }
+        if (rawCoupon) legacyCoupon = JSON.parse(rawCoupon);
+      } catch {
+        return { response: error(500, 'Không đọc được giỏ hàng cũ đã lưu.') };
+      }
+
+      const items = [];
+      for (const legacyItem of legacyItems) {
+        if (
+          !legacyItem ||
+          typeof legacyItem.id !== 'string' ||
+          legacyItem.size == null ||
+          !Number.isFinite(Number(legacyItem.size)) ||
+          Number(legacyItem.size) <= 0 ||
+          !Number.isFinite(legacyItem.price) ||
+          !Number.isInteger(legacyItem.quantity) ||
+          legacyItem.quantity <= 0
+        ) {
+          return { response: error(500, 'Một sản phẩm trong giỏ hàng cũ không hợp lệ.') };
+        }
+        const product = db.products.find((entry) => entry.id === legacyItem.id);
+        const colorway = normalizeCartColorway(legacyItem.colorway);
+        const selectedColorway = product?.colorways?.find((entry) => entry.name === colorway);
+        items.push({
+          lineId: legacyItem.lineId || `cart-${crypto.randomUUID()}`,
+          id: legacyItem.id,
+          name: product?.name ?? legacyItem.name ?? 'Sản phẩm không còn kinh doanh',
+          price: product?.price ?? legacyItem.price,
+          image: selectedColorway?.image || product?.image || legacyItem.image || '',
+          size: Number(legacyItem.size),
+          ...(colorway ? { colorway } : {}),
+          quantity: legacyItem.quantity,
+          unavailable: !product || !product.sizes?.includes(Number(legacyItem.size)),
+        });
+      }
+      const subtotal = calculateTotal(items);
+      const couponResult =
+        typeof legacyCoupon?.code === 'string'
+          ? validateCoupon(legacyCoupon.code, subtotal)
+          : { ok: false };
+      db.carts[userId] = {
+        items,
+        coupon: couponResult.ok ? couponResult.coupon : null,
+      };
+      saveDb(db);
+      storage?.removeItem(legacyCartKey);
+      storage?.removeItem(legacyCouponKey);
+    }
+
+    const cart = db.carts[userId];
+    if (!cart || !Array.isArray(cart.items)) {
+      return { response: error(500, 'Dữ liệu giỏ hàng không đúng định dạng.') };
+    }
+    if (cart.items.some((item) =>
+      !item ||
+      typeof item.id !== 'string' ||
+      !Number.isFinite(item.size) ||
+      !Number.isFinite(item.price) ||
+      !Number.isInteger(item.quantity) ||
+      item.quantity <= 0
+    )) {
+      return { response: error(500, 'Một sản phẩm trong giỏ hàng không hợp lệ.') };
+    }
+    const previousCart = JSON.stringify(cart);
+    cart.items = cart.items.map((item) => {
+      const product = db.products.find((entry) => entry.id === item.id);
+      const colorway = normalizeCartColorway(item.colorway);
+      const selectedColorway = product?.colorways?.find((entry) => entry.name === colorway);
+      const validSize = Number.isFinite(item.size) && product?.sizes?.includes(item.size);
+      return {
+        ...item,
+        lineId: item.lineId || `cart-${crypto.randomUUID()}`,
+        name: product?.name ?? item.name ?? 'Sản phẩm không còn kinh doanh',
+        price: product?.price ?? item.price,
+        image: selectedColorway?.image || product?.image || item.image || '',
+        ...(colorway ? { colorway } : {}),
+        unavailable:
+          !product ||
+          !validSize ||
+          Boolean(colorway && product.colorways?.length && !selectedColorway),
+      };
+    });
+    const couponResult =
+      typeof cart.coupon?.code === 'string'
+        ? validateCoupon(cart.coupon.code, calculateTotal(cart.items))
+        : { ok: false };
+    cart.coupon = couponResult.ok ? couponResult.coupon : null;
+    if (JSON.stringify(cart) !== previousCart) saveDb(db);
+    return { cart };
+  };
 
   const addressCollectionPath = path === '/api/addresses';
   const addressMatch = path.match(/^\/api\/addresses\/([^/]+)(?:\/default)?$/);
@@ -320,7 +438,7 @@ async function router(method, path, params, body, headers, db) {
     addressCollectionPath ||
     addressMatch
   ) {
-    const { userId, response: authError } = getAddressOwner();
+    const { userId, response: authError } = getAuthenticatedOwner();
     if (authError) return authError;
 
     if (!Object.hasOwn(db.addresses, userId)) {
@@ -1050,50 +1168,180 @@ async function router(method, path, params, body, headers, db) {
 
   /* ─── CART ─────────────────────────────────────────────────────── */
 
-  if (path === '/api/cart' && method === 'GET') {
-    return json(200, clone(db.cart));
-  }
+  const cartItemMatch = path.match(/^\/api\/cart\/items\/([^/]+)$/);
+  const cartPath =
+    path === '/api/cart' ||
+    path === '/api/cart/items' ||
+    path === '/api/cart/coupon' ||
+    Boolean(cartItemMatch);
+  if (cartPath) {
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    const cartResult = getCartForOwner(userId);
+    if (cartResult.response) return cartResult.response;
+    const cart = cartResult.cart;
 
-  if (path === '/api/cart/items' && method === 'POST') {
-    const { productId, size, color, quantity = 1 } = body || {};
-    if (!productId) return error(422, 'Thiếu productId.');
-    const product = db.products.find((p) => p.id === productId);
-    if (!product) return error(404, 'Sản phẩm không tồn tại.');
-    const items = db.cart.items;
-    const existing = items.find((i) => i.productId === productId && i.size === size && i.color === color);
-    if (existing) {
-      existing.quantity += quantity;
-    } else {
-      items.push({
-        id: 'ci-' + Date.now(),
-        productId,
-        size,
-        color,
-        quantity,
-        name: product.name,
-        price: product.price,
-        image: product.image,
+    if (path === '/api/cart' && method === 'GET') {
+      return json(200, clone(cart));
+    }
+
+    if (path === '/api/cart' && method === 'DELETE') {
+      cart.items = [];
+      cart.coupon = null;
+      saveDb(db);
+      return json(200, clone(cart));
+    }
+
+    if (path === '/api/cart/items' && method === 'POST') {
+      const productId = body?.productId;
+      const product = db.products.find((entry) => entry.id === productId);
+      const size = Number(body?.size);
+      const quantity = body?.quantity ?? 1;
+      if (typeof productId !== 'string' || !productId.trim()) {
+        return error(422, 'Thiếu productId.');
+      }
+      if (!product) return error(404, 'Sản phẩm không tồn tại.');
+      if (!Number.isFinite(size) || !product.sizes?.includes(size)) {
+        return error(422, 'Kích cỡ không hợp lệ cho sản phẩm.');
+      }
+      if (!Number.isInteger(quantity) || quantity <= 0) {
+        return error(422, 'Số lượng phải là số nguyên dương.');
+      }
+
+      const requestedColorway = normalizeCartColorway(body.colorway ?? body.color);
+      const colorway =
+        requestedColorway ?? product.colorways?.[0]?.name ?? null;
+      const selectedColorway = product.colorways?.find((entry) => entry.name === colorway);
+      if (requestedColorway && product.colorways?.length && !selectedColorway) {
+        return error(422, 'Phối màu không hợp lệ cho sản phẩm.');
+      }
+      const available = getSizeStock(product, size);
+      const inCartQuantity = cart.items.reduce(
+        (sum, item) => sum + (item.id === productId && item.size === size ? item.quantity : 0),
+        0,
+      );
+      const remaining = available - inCartQuantity;
+      if (remaining <= 0) {
+        return error(409, `Bạn đã chọn tối đa ${available} đôi size ${size} hiện có trong kho.`, {
+          available,
+        });
+      }
+
+      const added = Math.min(quantity, remaining);
+      const existing = cart.items.find(
+        (item) =>
+          item.id === productId &&
+          item.size === size &&
+          (item.colorway ?? null) === colorway,
+      );
+      if (existing) {
+        existing.quantity += added;
+        existing.unavailable = false;
+      } else {
+        cart.items.push({
+          lineId: `cart-${crypto.randomUUID()}`,
+          id: product.id,
+          name: product.name,
+          price: product.price,
+          image: selectedColorway?.image || product.image || '',
+          size,
+          ...(colorway ? { colorway } : {}),
+          quantity: added,
+          unavailable: false,
+        });
+      }
+      const couponResult =
+        typeof cart.coupon?.code === 'string'
+          ? validateCoupon(cart.coupon.code, calculateTotal(cart.items))
+          : { ok: false };
+      cart.coupon = couponResult.ok ? couponResult.coupon : null;
+      saveDb(db);
+      return json(200, {
+        cart: clone(cart),
+        added,
+        available,
+        capped: added < quantity,
       });
     }
-    saveDb(db);
-    return json(201, clone(db.cart));
-  }
 
-  const cartItemMatch = path.match(/^\/api\/cart\/items\/(.+)$/);
-  if (cartItemMatch && method === 'PATCH') {
-    const item = db.cart.items.find((i) => i.id === cartItemMatch[1]);
-    if (!item) return error(404, 'Không tìm thấy item trong giỏ.');
-    Object.assign(item, clone(body));
-    saveDb(db);
-    return json(200, clone(db.cart));
-  }
+    if (cartItemMatch && method === 'PATCH') {
+      let lineId;
+      try {
+        lineId = decodeURIComponent(cartItemMatch[1]);
+      } catch {
+        return error(400, 'ID sản phẩm trong giỏ không hợp lệ.');
+      }
+      const item = cart.items.find((entry) => entry.lineId === lineId);
+      if (!item) return error(404, 'Không tìm thấy sản phẩm trong giỏ.');
+      const quantity = body?.quantity;
+      if (!Number.isInteger(quantity) || quantity <= 0) {
+        return error(422, 'Số lượng phải là số nguyên dương.');
+      }
+      const product = db.products.find((entry) => entry.id === item.id);
+      if (!product) {
+        if (quantity > item.quantity) {
+          return error(409, 'Sản phẩm không còn kinh doanh; chỉ có thể giảm số lượng hoặc xóa.');
+        }
+      } else {
+        const available = getSizeStock(product, item.size);
+        const otherQuantity = cart.items.reduce(
+          (sum, entry) =>
+            sum +
+            (entry.lineId !== lineId && entry.id === item.id && entry.size === item.size
+              ? entry.quantity
+              : 0),
+          0,
+        );
+        if (quantity + otherQuantity > available) {
+          return error(409, `Chỉ còn ${Math.max(0, available - otherQuantity)} đôi size ${item.size} trong kho.`, {
+            available,
+          });
+        }
+      }
+      item.quantity = quantity;
+      const couponResult =
+        typeof cart.coupon?.code === 'string'
+          ? validateCoupon(cart.coupon.code, calculateTotal(cart.items))
+          : { ok: false };
+      cart.coupon = couponResult.ok ? couponResult.coupon : null;
+      saveDb(db);
+      return json(200, clone(cart));
+    }
 
-  if (cartItemMatch && method === 'DELETE') {
-    const idx = db.cart.items.findIndex((i) => i.id === cartItemMatch[1]);
-    if (idx < 0) return error(404, 'Không tìm thấy item trong giỏ.');
-    db.cart.items.splice(idx, 1);
-    saveDb(db);
-    return json(200, clone(db.cart));
+    if (cartItemMatch && method === 'DELETE') {
+      let lineId;
+      try {
+        lineId = decodeURIComponent(cartItemMatch[1]);
+      } catch {
+        return error(400, 'ID sản phẩm trong giỏ không hợp lệ.');
+      }
+      const index = cart.items.findIndex((item) => item.lineId === lineId);
+      if (index < 0) return error(404, 'Không tìm thấy sản phẩm trong giỏ.');
+      cart.items.splice(index, 1);
+      const couponResult =
+        typeof cart.coupon?.code === 'string'
+          ? validateCoupon(cart.coupon.code, calculateTotal(cart.items))
+          : { ok: false };
+      cart.coupon = couponResult.ok ? couponResult.coupon : null;
+      saveDb(db);
+      return json(200, clone(cart));
+    }
+
+    if (path === '/api/cart/coupon' && method === 'POST') {
+      const result = validateCoupon(body?.code, calculateTotal(cart.items));
+      if (!result.ok) return error(422, result.error);
+      cart.coupon = result.coupon;
+      saveDb(db);
+      return json(200, clone(cart));
+    }
+
+    if (path === '/api/cart/coupon' && method === 'DELETE') {
+      cart.coupon = null;
+      saveDb(db);
+      return json(200, clone(cart));
+    }
+
+    return error(405, 'Method không được hỗ trợ cho giỏ hàng.');
   }
 
   /* ─── ORDERS ───────────────────────────────────────────────────── */
@@ -1108,16 +1356,98 @@ async function router(method, path, params, body, headers, db) {
 
   if (path === '/api/orders' && method === 'POST') {
     if (!body || !body.items || !body.items.length) return error(422, 'Đơn hàng phải có ít nhất một sản phẩm.');
+    const hasAuthHeader = Boolean(headers?.authorization?.trim());
+    let authenticatedOwnerId = null;
+    if (hasAuthHeader) {
+      const auth = getAuthenticatedOwner();
+      if (auth.response) return auth.response;
+      authenticatedOwnerId = auth.userId;
+    }
+    if (authenticatedOwnerId && body.userId && body.userId !== authenticatedOwnerId) {
+      return error(403, 'Không thể tạo đơn hàng cho tài khoản khác.');
+    }
+    const ownerId = authenticatedOwnerId || body.userId || headers?.['x-user-id'] || null;
+    let orderData = clone(body);
+
+    if (authenticatedOwnerId) {
+      const cartResult = getCartForOwner(authenticatedOwnerId);
+      if (cartResult.response) return cartResult.response;
+      const cart = cartResult.cart;
+      if (!cart.items.length) {
+        return error(422, 'Giỏ hàng trống, không thể tạo đơn hàng.');
+      }
+
+      const groups = new Map();
+      const shortages = [];
+      for (const item of cart.items) {
+        const product = db.products.find((entry) => entry.id === item.id);
+        if (!product || !product.sizes?.includes(item.size)) {
+          shortages.push({
+            id: item.id,
+            name: item.name,
+            size: item.size,
+            requested: item.quantity,
+            available: 0,
+          });
+          continue;
+        }
+        const key = `${item.id}:${item.size}`;
+        const current = groups.get(key);
+        groups.set(key, {
+          id: item.id,
+          name: item.name,
+          size: item.size,
+          requested: (current?.requested ?? 0) + item.quantity,
+          product,
+        });
+      }
+      for (const item of groups.values()) {
+        const available = getSizeStock(item.product, item.size);
+        if (item.requested > available) {
+          shortages.push({ ...item, available, product: undefined });
+        }
+      }
+      if (shortages.length) {
+        return error(409, 'Sản phẩm trong giỏ đã hết hàng hoặc vượt tồn kho.', { shortages });
+      }
+
+      const subtotal = calculateTotal(cart.items);
+      const couponResult =
+        typeof cart.coupon?.code === 'string'
+          ? validateCoupon(cart.coupon.code, subtotal)
+          : { ok: false };
+      const activeCoupon = couponResult.ok ? couponResult.coupon : null;
+      const discount = calculateDiscount(activeCoupon, subtotal);
+      const shippingMethod = getShippingMethod(body.shipping?.id);
+      const shippingCost = calculateShippingCost(subtotal, shippingMethod.id);
+      orderData = {
+        ...orderData,
+        userId: authenticatedOwnerId,
+        items: cart.items.map(({ lineId: _lineId, unavailable: _unavailable, ...item }) => item),
+        subtotal,
+        discount: { code: activeCoupon?.code ?? null, amount: discount },
+        shipping: {
+          ...body.shipping,
+          id: shippingMethod.id,
+          name: shippingMethod.name,
+          cost: shippingCost,
+        },
+        total: Math.max(0, subtotal - discount) + shippingCost,
+      };
+    }
+
     mockOrderSeq += 1;
-    const ownerId = body.userId || headers?.['x-user-id'] || null;
     const newOrder = {
-      ...clone(body),
+      ...orderData,
       ...(ownerId ? { userId: ownerId } : {}),
       id: `order-${Date.now()}-${mockOrderSeq}`,
       createdAt: new Date().toISOString(),
       status: 'pending',
     };
     db.orders.unshift(newOrder);
+    if (authenticatedOwnerId) {
+      db.carts[authenticatedOwnerId] = { items: [], coupon: null };
+    }
     saveDb(db);
     return json(201, clone(newOrder));
   }

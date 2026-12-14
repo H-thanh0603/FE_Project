@@ -25,14 +25,16 @@ export default function ProductCard({ product, onQuickView }) {
   const selectedStock = size != null ? (stockMap[size] ?? 0) : 0;
   const isOutOfStock = selectedStock <= 0;
 
-  const handleAdd = () => {
-    const result = addItem(product, size);
+  const handleAdd = async () => {
+    const result = await addItem(product, size);
     if (!result.ok) {
       if (!result.requiresAuth) showToast(result.error, 'info');
       return;
     }
     setJustAdded(true);
-    showToast(`Đã thêm ${product.name} (size ${size}) vào giỏ.`);
+    const qtyText = result.added > 1 ? `${result.added}x ` : '';
+    const capNote = result.capped ? ` Tồn kho size ${size} hiện có ${result.available} đôi.` : '';
+    showToast(`Đã thêm ${qtyText}${product.name} (size ${size}) vào giỏ.${capNote}`);
     setTimeout(() => setJustAdded(false), 1500);
   };
 

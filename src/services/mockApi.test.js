@@ -119,6 +119,237 @@ test('nâng cấp mock catalog cũ và khôi phục sản phẩm bị thiếu', 
   }
 });
 
+test('fake cart API tách theo tài khoản, migrate dữ liệu cũ và kiểm tra tồn kho/coupon', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const registerFirst = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: {
+        name: 'Cart Owner',
+        email: 'cart-owner@example.com',
+        phone: '0987654321',
+        password: 'password123',
+      },
+    });
+    const firstLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'cart-owner@example.com', password: 'password123' },
+    });
+    const firstHeaders = { authorization: `Bearer ${firstLogin.data.token}` };
+    const ownerId = registerFirst.data.id;
+    const productId = 'kinetic-phantom-velocity';
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    const product = db.products.find((entry) => entry.id === productId);
+    product.stockBySize = { 40: 5 };
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(db));
+
+    globalThis.localStorage.setItem(
+      `shoe_store_cart:${ownerId}`,
+      JSON.stringify([{
+        id: productId,
+        name: product.name,
+        price: product.price,
+        image: product.image,
+        size: 40,
+        quantity: 2,
+      }]),
+    );
+    globalThis.localStorage.setItem(
+      `shoe_store_coupon:${ownerId}`,
+      JSON.stringify({ code: 'WELCOME10' }),
+    );
+
+    const unauthenticatedCart = await request({ method: 'GET', url: '/api/cart' });
+    assert.equal(unauthenticatedCart.status, 401);
+
+    const migratedCart = await request({
+      method: 'GET',
+      url: '/api/cart',
+      headers: firstHeaders,
+    });
+    assert.equal(migratedCart.status, 200);
+    assert.equal(migratedCart.data.items[0].quantity, 2);
+    assert.ok(migratedCart.data.items[0].lineId);
+    assert.equal(migratedCart.data.coupon.code, 'WELCOME10');
+    assert.equal(globalThis.localStorage.getItem(`shoe_store_cart:${ownerId}`), null);
+
+    const added = await request({
+      method: 'POST',
+      url: '/api/cart/items',
+      headers: firstHeaders,
+      body: { productId, size: 40, quantity: 2 },
+    });
+    assert.equal(added.status, 200);
+    assert.equal(added.data.cart.items[0].quantity, 4);
+
+    const capped = await request({
+      method: 'POST',
+      url: '/api/cart/items',
+      headers: firstHeaders,
+      body: { productId, size: 40, quantity: 10 },
+    });
+    assert.equal(capped.status, 200);
+    assert.equal(capped.data.added, 1);
+    assert.equal(capped.data.capped, true);
+
+    const lineId = capped.data.cart.items[0].lineId;
+    const tooMany = await request({
+      method: 'PATCH',
+      url: `/api/cart/items/${lineId}`,
+      headers: firstHeaders,
+      body: { quantity: 6 },
+    });
+    assert.equal(tooMany.status, 409);
+
+    const updated = await request({
+      method: 'PATCH',
+      url: `/api/cart/items/${lineId}`,
+      headers: firstHeaders,
+      body: { quantity: 3 },
+    });
+    assert.equal(updated.status, 200);
+
+    const appliedCoupon = await request({
+      method: 'POST',
+      url: '/api/cart/coupon',
+      headers: firstHeaders,
+      body: { code: 'KINETIC200' },
+    });
+    assert.equal(appliedCoupon.status, 200);
+    assert.equal(appliedCoupon.data.coupon.code, 'KINETIC200');
+
+    const registerSecond = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: {
+        name: 'Another Cart Owner',
+        email: 'other-cart-owner@example.com',
+        phone: '0987654322',
+        password: 'password123',
+      },
+    });
+    const secondLogin = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'other-cart-owner@example.com', password: 'password123' },
+    });
+    const otherCart = await request({
+      method: 'GET',
+      url: '/api/cart',
+      headers: { authorization: `Bearer ${secondLogin.data.token}` },
+    });
+    assert.equal(otherCart.status, 200);
+    assert.deepEqual(otherCart.data, { items: [], coupon: null });
+    assert.notEqual(registerSecond.data.id, ownerId);
+
+    const removed = await request({
+      method: 'DELETE',
+      url: `/api/cart/items/${lineId}`,
+      headers: firstHeaders,
+    });
+    assert.equal(removed.status, 200);
+    assert.deepEqual(removed.data, { items: [], coupon: null });
+
+    const addedAgain = await request({
+      method: 'POST',
+      url: '/api/cart/items',
+      headers: firstHeaders,
+      body: { productId, size: 40, quantity: 1 },
+    });
+    assert.equal(addedAgain.status, 200);
+    const cleared = await request({
+      method: 'DELETE',
+      url: '/api/cart',
+      headers: firstHeaders,
+    });
+    assert.deepEqual(cleared.data, { items: [], coupon: null });
+
+    const cartBeforeOrder = await request({
+      method: 'POST',
+      url: '/api/cart/items',
+      headers: firstHeaders,
+      body: { productId, size: 40, quantity: 1 },
+    });
+    const repricedDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    const repricedProduct = repricedDb.products.find((entry) => entry.id === productId);
+    repricedProduct.price += 100000;
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(repricedDb));
+
+    const placedOrder = await request({
+      method: 'POST',
+      url: '/api/orders',
+      headers: firstHeaders,
+      body: {
+        userId: ownerId,
+        customer: { name: 'Cart Owner' },
+        items: cartBeforeOrder.data.cart.items,
+        subtotal: product.price,
+        discount: { code: null, amount: 0 },
+        shipping: { id: 'standard', cost: 30000 },
+        payment: { id: 'cod', simulated: true },
+        total: product.price + 30000,
+      },
+    });
+    assert.equal(placedOrder.status, 201);
+    assert.equal(placedOrder.data.items[0].price, repricedProduct.price);
+    assert.equal(placedOrder.data.subtotal, repricedProduct.price);
+    const cartAfterOrder = await request({
+      method: 'GET',
+      url: '/api/cart',
+      headers: firstHeaders,
+    });
+    assert.deepEqual(cartAfterOrder.data, { items: [], coupon: null });
+
+    const cartWithRemovedProduct = await request({
+      method: 'POST',
+      url: '/api/cart/items',
+      headers: firstHeaders,
+      body: { productId, size: 40, quantity: 1 },
+    });
+    assert.equal(cartWithRemovedProduct.status, 200);
+    const deletedProductDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    deletedProductDb.products = deletedProductDb.products.filter((entry) => entry.id !== productId);
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(deletedProductDb));
+    const invalidOrder = await request({
+      method: 'POST',
+      url: '/api/orders',
+      headers: firstHeaders,
+      body: {
+        userId: ownerId,
+        items: cartWithRemovedProduct.data.cart.items,
+        shipping: { id: 'standard' },
+        payment: { id: 'cod' },
+      },
+    });
+    assert.equal(invalidOrder.status, 409);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
 test('catalog fake API đọc seed ban đầu, CRUD sản phẩm/thương hiệu và lưu thay đổi vào mock DB', async () => {
   const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const values = new Map();
