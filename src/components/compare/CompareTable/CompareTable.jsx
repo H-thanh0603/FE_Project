@@ -28,15 +28,17 @@ export default function CompareTable({ products }) {
   const { addItem } = useCart();
   const { showToast } = useToast();
 
-  const handleAddToCart = (product) => {
+  const handleAddToCart = async (product) => {
     const stockMap = getProductStockMap(product);
     const size = product.sizes.find((s) => (stockMap[s] ?? 0) > 0) ?? product.sizes[0];
-    const result = addItem(product, size);
+    const result = await addItem(product, size);
     if (!result.ok) {
       if (!result.requiresAuth) showToast(result.error, 'info');
       return;
     }
-    showToast(`Đã thêm ${product.name} (size ${size}) vào giỏ.`);
+    const qtyText = result.added > 1 ? `${result.added}x ` : '';
+    const capNote = result.capped ? ` Tồn kho size ${size} hiện có ${result.available} đôi.` : '';
+    showToast(`Đã thêm ${qtyText}${product.name} (size ${size}) vào giỏ.${capNote}`);
   };
 
   const rows = [

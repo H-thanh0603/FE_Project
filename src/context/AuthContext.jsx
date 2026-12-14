@@ -24,13 +24,16 @@ export function AuthProvider({ children }) {
       try {
         const currentUser = await authGetCurrentUser();
         if (currentUser) {
+          switchCartOwner(currentUser.id);
           setUser(currentUser);
           setStatus('authenticated');
         } else {
+          switchCartOwner(null);
           setStatus('guest');
         }
       } catch {
         clearSession();
+        switchCartOwner(null);
         setStatus('guest');
       }
       setLoading(false);
@@ -38,16 +41,11 @@ export function AuthProvider({ children }) {
     init();
   }, []);
 
-  // Đồng bộ giỏ hàng theo tài khoản đang đăng nhập
-  useEffect(() => {
-    const ownerId = user ? user.id ?? user.email.toLowerCase() : null;
-    switchCartOwner(ownerId);
-  }, [user]);
-
   // Cross-tab logout sync
   useEffect(() => {
     const handleStorage = (e) => {
       if (e.key === 'shoe_store_session' && !e.newValue) {
+        switchCartOwner(null);
         setUser(null);
         setStatus('guest');
       }
@@ -56,6 +54,7 @@ export function AuthProvider({ children }) {
         try {
           const stored = JSON.parse(e.newValue);
           if (stored?.token && stored?.user?.id) {
+            switchCartOwner(stored.user.id);
             setUser(stored.user);
             setStatus('authenticated');
           }
@@ -69,6 +68,7 @@ export function AuthProvider({ children }) {
   const login = useCallback(async ({ email, password, remember }) => {
     const result = await authLogin({ email, password, remember });
     if (result.ok) {
+      switchCartOwner(result.user.id);
       setUser(result.user);
       setStatus('authenticated');
     }
@@ -94,6 +94,7 @@ export function AuthProvider({ children }) {
 
   const logout = useCallback(() => {
     clearSession();
+    switchCartOwner(null);
     setUser(null);
     setStatus('guest');
   }, []);

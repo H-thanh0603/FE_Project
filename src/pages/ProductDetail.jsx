@@ -189,13 +189,13 @@ export default function ProductDetail() {
     showToast(`Đã đăng ký nhận thông báo khi size ${size} có hàng trở lại.`);
   };
 
-  const handleAddToCart = () => {
+  const handleAddToCart = async () => {
     if (isOutOfStock) {
       showToast(`Size ${size} hiện đã hết hàng.`, 'info');
       return;
     }
     const safeQty = Math.min(quantity, maxOrderQty);
-    const result = addItem(product, size, safeQty, activeColorway);
+    const result = await addItem(product, size, safeQty, activeColorway);
     if (!result.ok) {
       if (!result.requiresAuth) showToast(result.error, 'info');
       return;

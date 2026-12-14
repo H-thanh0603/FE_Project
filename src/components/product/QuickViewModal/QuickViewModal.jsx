@@ -39,15 +39,19 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
   const isOutOfStock = currentStock <= 0;
   const onSale = Boolean(product.oldPrice);
 
-  const handleAddToCart = () => {
-    const result = addItem(product, selectedSize);
+  const handleAddToCart = async () => {
+    const result = await addItem(product, selectedSize);
     if (!result.ok) {
       if (result.requiresAuth) onClose();
       else showToast(result.error, 'info');
       return;
     }
     setJustAdded(true);
-    showToast(`Đã thêm ${product.name} (size ${selectedSize}) vào giỏ.`);
+    const qtyText = result.added > 1 ? `${result.added}x ` : '';
+    const capNote = result.capped
+      ? ` Tồn kho size ${selectedSize} hiện có ${result.available} đôi.`
+      : '';
+    showToast(`Đã thêm ${qtyText}${product.name} (size ${selectedSize}) vào giỏ.${capNote}`);
     setTimeout(() => {
       setJustAdded(false);
       onClose();

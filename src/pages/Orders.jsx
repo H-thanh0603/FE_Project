@@ -139,14 +139,14 @@ export default function Orders() {
     }
   };
 
-  const handleReorder = (order) => {
+  const handleReorder = async (order) => {
     let addedLines = 0;
     let skippedLines = 0;
-    order.items.forEach((item) => {
-      const res = addItem(item, item.size, item.quantity, item.colorway);
+    for (const item of order.items) {
+      const res = await addItem(item, item.size, item.quantity, item.colorway);
       if (res?.ok) addedLines += 1;
       else skippedLines += 1;
-    });
+    }
     if (addedLines === 0) {
       setActionMessage(`Các sản phẩm trong đơn ${order.id} hiện đã hết hàng hoặc đạt giới hạn tồn kho.`);
     } else if (skippedLines > 0) {

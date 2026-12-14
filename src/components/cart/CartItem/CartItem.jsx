@@ -6,6 +6,7 @@ export default function CartItem({ item, maxQuantity = Infinity, onUpdateQuantit
     ? `/products/${item.id}?color=${encodeURIComponent(item.colorway)}`
     : `/products/${item.id}`;
   const atStockLimit = Number.isFinite(maxQuantity) && item.quantity >= maxQuantity;
+  const overStock = Number.isFinite(maxQuantity) && item.quantity > maxQuantity;
 
   return (
     <li className="cart-row">
@@ -31,6 +32,13 @@ export default function CartItem({ item, maxQuantity = Infinity, onUpdateQuantit
             </>
           )}
         </div>
+        {(item.unavailable || overStock) && (
+          <p className="form-error" role="status">
+            {item.unavailable
+              ? 'Sản phẩm hoặc kích cỡ này không còn kinh doanh. Vui lòng xóa khỏi giỏ.'
+              : 'Số lượng vượt tồn kho hiện tại. Vui lòng giảm số lượng.'}
+          </p>
+        )}
       </div>
 
       <span className="cart-row-price">{formatPrice(item.price)}</span>

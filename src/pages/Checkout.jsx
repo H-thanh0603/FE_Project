@@ -16,6 +16,7 @@ import CouponInput from '../components/cart/CouponInput/CouponInput';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import formatPrice from '../utils/formatPrice';
 import { isEmail, isPhone, isNotEmpty } from '../utils/validators';
+import Loading from '../components/common/Loading/Loading';
 
 const EMPTY_FORM = { name: '', phone: '', email: '', address: '' };
 const PAYMENT_METHODS = [
@@ -47,7 +48,17 @@ function getCustomerError(form) {
 export default function Checkout() {
   const { getProductById } = useCatalog();
   useDocumentTitle('Thanh toán');
-  const { items, total, clearCart, coupon, discount } = useCart();
+  const {
+    items,
+    total,
+    clearCart,
+    coupon,
+    discount,
+    isCartLoading,
+    isCartError,
+    cartError,
+    refetchCart,
+  } = useCart();
   const { user } = useAuth();
   const { addresses, loading: addressesLoading } = useAddresses();
   const { pushNotification } = useNotifications();
@@ -174,7 +185,7 @@ export default function Checkout() {
         status: 'pending',
       }).unwrap();
       deductStockForItems(items, getProductById);
-      clearCart();
+      await clearCart();
       setError('');
       setPlacedOrder(newOrder);
       pushNotification({
@@ -201,6 +212,26 @@ export default function Checkout() {
               <Link to="/orders" className="btn btn--outline">Xem đơn hàng</Link>
               <Link to="/products" className="btn btn--dark">Tiếp tục mua sắm</Link>
             </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (isCartLoading) {
+    return <Loading message="Đang tải giỏ hàng..." fullPage />;
+  }
+
+  if (isCartError) {
+    return (
+      <div className="container">
+        <div className="page">
+          <h1 className="section-title">Không tải được giỏ hàng</h1>
+          <div className="empty-state">
+            <p>{cartError?.data?.error || 'Vui lòng thử lại sau.'}</p>
+            <button type="button" className="btn btn--dark" onClick={refetchCart}>
+              Thử lại
+            </button>
           </div>
         </div>
       </div>

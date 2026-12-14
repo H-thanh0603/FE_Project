@@ -64,3 +64,18 @@ test('kiểm tra tồn kho cộng gộp nhiều phối màu cùng size', () => {
     [[40, 4, 3], [41, 1, 0]],
   );
 });
+
+test('không cho checkout sản phẩm đã bị xóa khỏi catalog', () => {
+  const result = validateStockForItems(
+    [{ id: 'deleted-shoe', name: 'Shoe đã xóa', size: 40, quantity: 1 }],
+    lookup,
+  );
+  assert.equal(result.ok, false);
+  assert.deepEqual(result.shortages, [{
+    id: 'deleted-shoe',
+    name: 'Shoe đã xóa',
+    size: 40,
+    requested: 1,
+    available: 0,
+  }]);
+});

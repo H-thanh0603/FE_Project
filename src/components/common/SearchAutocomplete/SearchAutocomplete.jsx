@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import useCatalog from '../../../hooks/useCatalog';
 import useSearchHistory from '../../../hooks/useSearchHistory';
 import formatPrice from '../../../utils/formatPrice';
+import matchesProductSearch from '../../../utils/matchesProductSearch';
 import './SearchAutocomplete.css';
 
 const MAX_SUGGESTIONS = 6;
@@ -28,9 +29,7 @@ export default function SearchAutocomplete({
 
     return products
       .filter(
-        (product) =>
-          product.name.toLowerCase().includes(query) ||
-          getBrandName(product.brandId).toLowerCase().includes(query),
+        (product) => matchesProductSearch(product, query, getBrandName(product.brandId)),
       )
       .slice(0, MAX_SUGGESTIONS)
       .map((product) => ({

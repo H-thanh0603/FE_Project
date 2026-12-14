@@ -5,8 +5,23 @@ import useDocumentTitle from '../hooks/useDocumentTitle';
 import './ApiDocs.css';
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
+const API_MODULES = [
+  { value: 'all', label: 'Tất cả module' },
+  { value: 'Users', label: 'Users' },
+  { value: 'Auth', label: 'Auth' },
+  { value: 'Địa chỉ', label: 'Địa chỉ' },
+  { value: 'Sản phẩm', label: 'Sản phẩm' },
+  { value: 'Thương hiệu', label: 'Thương hiệu' },
+  { value: 'Giỏ hàng', label: 'Giỏ hàng' },
+  { value: 'Đơn hàng', label: 'Đơn hàng' },
+  { value: 'Đánh giá', label: 'Đánh giá' },
+  { value: 'Mã giảm giá', label: 'Mã giảm giá' },
+  { value: 'Thông báo', label: 'Thông báo' },
+];
 const PRODUCT_ID = 'kinetic-phantom-velocity';
+const BRAND_ID = 'kinetic';
 const ADDRESS_ID = 'replace-with-address-id';
+const CART_LINE_ID = 'replace-with-cart-line-id';
 
 const API_EXAMPLES = [
   { label: 'Users · Danh sách tài khoản', method: 'GET', path: '/api/users' },
@@ -95,21 +110,85 @@ const API_EXAMPLES = [
   },
   { label: 'Sản phẩm · Danh sách', method: 'GET', path: '/api/products' },
   { label: 'Sản phẩm · Chi tiết', method: 'GET', path: `/api/products/${PRODUCT_ID}` },
+  { label: 'Sản phẩm · Theo thương hiệu (brandId)', method: 'GET', path: `/api/product/${BRAND_ID}` },
+  { label: 'Sản phẩm · Tạo', method: 'POST', path: '/api/products', body: {
+    id: 'api-docs-demo',
+    sku: 'DEMO-001',
+    name: 'Sản phẩm thử nghiệm API',
+    brandId: BRAND_ID,
+    category: 'running',
+    tags: [],
+    price: 1000000,
+    sizes: [39],
+    image: '',
+    description: 'Sản phẩm được tạo từ API tester.',
+    rating: 0,
+    reviews: 0,
+    colors: [],
+  } },
+  {
+    label: 'Sản phẩm · Cập nhật',
+    method: 'PATCH',
+    path: `/api/products/${PRODUCT_ID}`,
+    body: { description: 'Đã cập nhật từ API tester.' },
+  },
+  {
+    label: 'Sản phẩm · Thay thế',
+    method: 'PUT',
+    path: `/api/products/${PRODUCT_ID}`,
+    body: { name: 'Tên sản phẩm cập nhật' },
+  },
+  { label: 'Sản phẩm · Xóa', method: 'DELETE', path: `/api/products/${PRODUCT_ID}` },
   { label: 'Thương hiệu · Danh sách', method: 'GET', path: '/api/brands' },
-  { label: 'Giỏ hàng · Xem', method: 'GET', path: '/api/cart' },
+  {
+    label: 'Thương hiệu · Tạo',
+    method: 'POST',
+    path: '/api/brands',
+    body: { id: 'brand-demo', name: 'Thương hiệu thử nghiệm' },
+  },
+  {
+    label: 'Thương hiệu · Cập nhật',
+    method: 'PUT',
+    path: `/api/brands/${BRAND_ID}`,
+    body: { name: 'KINETIC' },
+  },
+  {
+    label: 'Thương hiệu · Cập nhật một phần',
+    method: 'PATCH',
+    path: `/api/brands/${BRAND_ID}`,
+    body: { name: 'KINETIC' },
+  },
+  { label: 'Thương hiệu · Xóa', method: 'DELETE', path: '/api/brands/brand-demo' },
+  { label: 'Giỏ hàng · Xem', method: 'GET', path: '/api/cart', auth: true },
   {
     label: 'Giỏ hàng · Thêm sản phẩm',
     method: 'POST',
     path: '/api/cart/items',
-    body: { productId: PRODUCT_ID, size: 40, color: 'Black', quantity: 1 },
+    auth: true,
+    body: { productId: PRODUCT_ID, size: 40, quantity: 1 },
   },
   {
     label: 'Giỏ hàng · Cập nhật item',
     method: 'PATCH',
-    path: '/api/cart/items/replace-with-cart-item-id',
+    path: `/api/cart/items/${CART_LINE_ID}`,
+    auth: true,
     body: { quantity: 2 },
   },
-  { label: 'Giỏ hàng · Xóa item', method: 'DELETE', path: '/api/cart/items/replace-with-cart-item-id' },
+  {
+    label: 'Giỏ hàng · Xóa item',
+    method: 'DELETE',
+    path: `/api/cart/items/${CART_LINE_ID}`,
+    auth: true,
+  },
+  { label: 'Giỏ hàng · Xóa toàn bộ', method: 'DELETE', path: '/api/cart', auth: true },
+  {
+    label: 'Giỏ hàng · Áp mã giảm giá',
+    method: 'POST',
+    path: '/api/cart/coupon',
+    auth: true,
+    body: { code: 'WELCOME10' },
+  },
+  { label: 'Giỏ hàng · Bỏ mã giảm giá', method: 'DELETE', path: '/api/cart/coupon', auth: true },
   { label: 'Đơn hàng · Danh sách', method: 'GET', path: '/api/orders' },
   {
     label: 'Đơn hàng · Tạo',
@@ -144,43 +223,6 @@ const API_EXAMPLES = [
     method: 'POST',
     path: '/api/notifications',
     body: { title: 'Thông báo mới', message: 'Nội dung thông báo.' },
-  },
-  {
-    label: 'Sản phẩm · Tạo',
-    method: 'POST',
-    path: '/api/products',
-    body: {
-      id: 'api-docs-demo',
-      sku: 'DEMO-001',
-      name: 'Sản phẩm thử nghiệm API',
-      brandId: 'kinetic',
-      category: 'running',
-      tags: [],
-      price: 1000000,
-      sizes: [39],
-      image: '',
-      description: 'Sản phẩm được tạo từ API tester.',
-      rating: 0,
-      reviews: 0,
-      colors: [],
-    },
-  },
-  {
-    label: 'Sản phẩm · Cập nhật',
-    method: 'PATCH',
-    path: `/api/products/${PRODUCT_ID}`,
-    body: { description: 'Đã cập nhật từ API tester.' },
-  },
-  {
-    label: 'Sản phẩm · Cập nhật (PUT)',
-    method: 'PUT',
-    path: `/api/products/${PRODUCT_ID}`,
-    body: { name: 'Sản phẩm cập nhật bằng PUT' },
-  },
-  {
-    label: 'Sản phẩm · Xóa',
-    method: 'DELETE',
-    path: `/api/products/${PRODUCT_ID}`,
   },
 ];
 
@@ -235,6 +277,15 @@ export default function ApiDocs() {
   const [response, setResponse] = useState(null);
   const [requestError, setRequestError] = useState('');
   const [isSending, setIsSending] = useState(false);
+  const [exampleModule, setExampleModule] = useState('all');
+  const [exampleMethod, setExampleMethod] = useState('all');
+  const [selectedExample, setSelectedExample] = useState('');
+  const filteredExamples = API_EXAMPLES
+    .map((example, index) => ({ example, index }))
+    .filter(({ example }) => (
+      (exampleModule === 'all' || example.label.split(' · ')[0] === exampleModule) &&
+      (exampleMethod === 'all' || example.method === exampleMethod)
+    ));
 
   const handleLogin = (event) => {
     event.preventDefault();
@@ -247,7 +298,9 @@ export default function ApiDocs() {
   };
 
   const applyExample = (event) => {
-    const example = API_EXAMPLES[Number(event.target.value)];
+    const selectedIndex = event.target.value;
+    setSelectedExample(selectedIndex);
+    const example = API_EXAMPLES[Number(selectedIndex)];
     if (!example) return;
     setRequestForm((current) => ({
       ...current,
@@ -320,9 +373,12 @@ export default function ApiDocs() {
       if (
         result.ok &&
         requestForm.method !== 'GET' &&
-        /^\/api\/products(?:\/|$)/.test(url.pathname)
+        /^\/api\/(?:products|brands)(?:\/|$)/.test(url.pathname)
       ) {
-        dispatch(catalogApi.util.invalidateTags(['Products']));
+        dispatch(catalogApi.util.invalidateTags(['Products', 'Brands']));
+      }
+      if (result.ok && /^\/api\/cart(?:\/|$)/.test(url.pathname)) {
+        dispatch(catalogApi.util.invalidateTags(['Cart']));
       }
     } catch (error) {
       setRequestError(`Không gửi được request: ${error.message}`);
@@ -399,15 +455,50 @@ export default function ApiDocs() {
         </header>
 
         <form className="api-docs-request form" onSubmit={sendRequest}>
+          <div className="api-docs-example-filters">
+            <label>
+              Lọc theo module
+              <select
+                className="input"
+                value={exampleModule}
+                onChange={(event) => {
+                  setExampleModule(event.target.value);
+                  setSelectedExample('');
+                }}
+              >
+                {API_MODULES.map((module) => (
+                  <option key={module.value} value={module.value}>{module.label}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Lọc theo method
+              <select
+                className="input"
+                value={exampleMethod}
+                onChange={(event) => {
+                  setExampleMethod(event.target.value);
+                  setSelectedExample('');
+                }}
+              >
+                <option value="all">Tất cả method</option>
+                {METHODS.map((method) => <option key={method}>{method}</option>)}
+              </select>
+            </label>
+          </div>
+
           <label>
             Ví dụ endpoint
-            <select className="input" defaultValue="" onChange={applyExample}>
+            <select className="input" value={selectedExample} onChange={applyExample}>
               <option value="" disabled>Chọn endpoint mẫu</option>
-              {API_EXAMPLES.map((example, index) => (
+              {filteredExamples.map(({ example, index }) => (
                 <option key={`${example.method}-${example.path}`} value={index}>
                   {example.method} {example.path} — {example.label}
                 </option>
               ))}
+              {filteredExamples.length === 0 && (
+                <option value="no-match" disabled>Không có endpoint phù hợp</option>
+              )}
             </select>
           </label>
 

@@ -136,7 +136,10 @@ export function validateStockForItems(items, productLookup) {
   const shortages = [];
   grouped.forEach((entry) => {
     const product = productLookup ? productLookup(entry.id) : null;
-    if (!product) return;
+    if (!product) {
+      shortages.push({ ...entry, available: 0 });
+      return;
+    }
     const available = getSizeStock(product, entry.size);
     if (entry.requested > available) {
       shortages.push({ ...entry, available });

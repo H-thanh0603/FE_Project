@@ -27,7 +27,7 @@ const fetchApi = fetchBaseQuery({
 
 export const catalogApi = createApi({
   reducerPath: 'catalogApi',
-  tagTypes: ['Order', 'Review', 'Coupon', 'Products'],
+  tagTypes: ['Order', 'Review', 'Coupon', 'Products', 'Brands', 'Cart'],
   baseQuery: async (args, api, extraOptions) => {
     const result = await fetchApi(args, api, extraOptions);
     if (result.error) return result;
@@ -52,7 +52,10 @@ export const catalogApi = createApi({
       query: () => 'products',
       providesTags: ['Products'],
     }),
-    getBrands: builder.query({ query: () => 'brands' }),
+    getBrands: builder.query({
+      query: () => 'brands',
+      providesTags: ['Brands'],
+    }),
   }),
 });
 

@@ -91,6 +91,11 @@ const cartSlice = createSlice({
       state.isDrawerOpen = false;
       clearInvalidCoupon(state);
     },
+    syncCart(state, { payload }) {
+      state.items = Array.isArray(payload?.items) ? payload.items : [];
+      state.coupon = payload?.coupon ?? null;
+      clearInvalidCoupon(state);
+    },
     setCoupon(state, { payload }) {
       state.coupon = payload;
       clearInvalidCoupon(state);
