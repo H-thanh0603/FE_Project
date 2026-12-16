@@ -295,13 +295,12 @@ export default function ProductDetail() {
                     <button
                       key={s}
                       type="button"
-                      className={`size-chip size-chip--stock${size === s ? ' selected' : ''}${sOut ? ' is-out-of-stock' : ''}`}
+                      className={`size-chip${size === s ? ' selected' : ''}${sOut ? ' is-out-of-stock' : ''}`}
                       onClick={() => handleSizeChange(s)}
                       title={sOut ? `Size ${s} - Hết hàng` : `Size ${s} - Còn ${sStock} đôi`}
                       aria-label={`Size ${s}: ${sStock} đôi`}
                     >
-                      <span>{s}</span>
-                      <span className="size-chip-stock">{sStock} đôi</span>
+                      {s}
                     </button>
                   );
                 })}
