@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="KINETIC maskable app icon">
+  <rect width="512" height="512" fill="#0f1012"/>
+  <g transform="translate(256 256) scale(11.5) translate(-15.75 -20)">
+    <path d="M14 9h5l-3.2 8.5H21L12.5 31l2.6-9H10.5L14 9z" fill="#ff3b00"/>
+  </g>
+</svg>

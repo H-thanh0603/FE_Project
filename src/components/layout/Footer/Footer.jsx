@@ -62,7 +62,7 @@ export default function Footer() {
                 storefront
               </Link>
               <Link to="/notifications" className="icon" title="Thông báo" aria-label="Thông báo">
-                chat
+                notifications
               </Link>
               <Link to="/wishlist" className="icon" title="Yêu thích" aria-label="Yêu thích">
                 favorite

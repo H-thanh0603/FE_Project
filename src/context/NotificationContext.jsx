@@ -60,6 +60,20 @@ function getErrorMessage(error) {
   return error?.data?.error || error?.error || 'Không thể tải thông báo. Vui lòng thử lại.';
 }
 
+function showDeviceNotification(title, body) {
+  if (typeof window === 'undefined' || !('Notification' in window)) return;
+  if (window.Notification.permission !== 'granted') return;
+  try {
+    new window.Notification(title, {
+      body,
+      icon: '/icons/pwa-192x192.png',
+      badge: '/icons/pwa-192x192.png',
+    });
+  } catch {
+    // Một số trình duyệt mobile yêu cầu ServiceWorkerRegistration.showNotification
+  }
+}
+
 export function NotificationProvider({ children }) {
   const { user, loading: authLoading } = useAuth();
   const ownerId = user ? user.id ?? user.email?.toLowerCase() ?? null : null;
@@ -150,6 +164,7 @@ export function NotificationProvider({ children }) {
           link,
           type,
         }).unwrap();
+        showDeviceNotification(title, message);
         return { ok: true, notification };
       } catch (err) {
         return { ok: false, error: getErrorMessage(err) };

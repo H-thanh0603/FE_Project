@@ -117,7 +117,7 @@ export default function Navbar() {
           </div>
 
           <div className="nav-actions">
-            <Link
+            <NavLink
               to="/notifications"
               className="notif-link"
               aria-label={unreadCount > 0 ? `Thông báo, ${unreadCount} chưa đọc` : 'Thông báo'}
@@ -125,7 +125,7 @@ export default function Navbar() {
             >
               <span className="icon">notifications</span>
               {unreadCount > 0 && <span className="notif-badge">{unreadCount}</span>}
-            </Link>
+            </NavLink>
             {user && (
               <button
                 type="button"

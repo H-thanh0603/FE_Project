@@ -7,6 +7,7 @@ import Loading from '../common/Loading/Loading';
 import ToastStack from '../common/Toast/ToastStack';
 import ScrollToTop from '../common/ScrollToTop';
 import BackToTop from '../common/BackToTop/BackToTop';
+import PwaBanner from '../common/PwaBanner/PwaBanner';
 import MiniCartDrawer from '../cart/MiniCartDrawer/MiniCartDrawer';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
@@ -28,6 +29,7 @@ export default function MainLayout() {
         Chuyển đến nội dung chính
       </a>
       <ScrollToTop />
+      <PwaBanner />
       {!isApiDocsPage && <Navbar />}
       <main id="main-content" className="container main-content" tabIndex={-1}>
         <ErrorBoundary resetKey={location.pathname}>

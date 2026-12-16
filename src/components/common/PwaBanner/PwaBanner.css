@@ -1,0 +1,104 @@
+.pwa-offline-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  padding: 0.45rem 1rem;
+  background: var(--color-dark);
+  color: var(--color-lime);
+  font-size: 0.82rem;
+  font-weight: 600;
+  border-bottom: 1px solid rgba(204, 255, 0, 0.25);
+}
+
+.pwa-offline-bar .icon {
+  font-size: 1rem;
+}
+
+.pwa-install-banner {
+  position: fixed;
+  left: max(1rem, env(safe-area-inset-left));
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  z-index: 1100;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: min(380px, calc(100vw - 2rem));
+  padding: 0.75rem 0.9rem;
+  background: var(--color-dark);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 32px rgba(15, 16, 18, 0.32), 3px 3px 0 var(--color-primary);
+}
+
+.pwa-install-banner__icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-md);
+  flex-shrink: 0;
+}
+
+.pwa-install-banner__body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.pwa-install-banner__title {
+  font-size: 0.9rem;
+  line-height: 1.25;
+}
+
+.pwa-install-banner__desc {
+  font-size: 0.76rem;
+  color: rgba(255, 255, 255, 0.72);
+  line-height: 1.3;
+}
+
+.pwa-install-banner__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+}
+
+.pwa-install-banner__cta {
+  padding: 0.45rem 0.85rem;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--color-primary);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.pwa-install-banner__cta:hover {
+  background: var(--color-primary-dark);
+}
+
+.pwa-install-banner__close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: var(--radius);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.8);
+  cursor: pointer;
+}
+
+.pwa-install-banner__close:hover {
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.pwa-install-banner__close .icon {
+  font-size: 1.1rem;
+}

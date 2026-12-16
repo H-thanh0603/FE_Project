@@ -75,6 +75,14 @@ h1, h2, h3, h4 {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+  min-height: 100dvh;
+}
+
+@media (display-mode: standalone) {
+  body {
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
 }
 
 .container {
@@ -411,6 +419,23 @@ h1, h2, h3, h4 {
   text-decoration: none;
   transition: background 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
   white-space: nowrap;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+  box-shadow: none;
+}
+
+.btn--primary {
+  background: var(--color-primary);
+  color: #fff;
+}
+
+.btn--primary:hover {
+  background: var(--color-primary-dark);
+  box-shadow: 2px 2px 0 var(--color-dark);
 }
 
 .btn--dark {
@@ -1165,26 +1190,45 @@ h1, h2, h3, h4 {
   position: relative;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
   color: var(--color-text);
   text-decoration: none;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .notif-link .icon {
-  font-size: 22px;
+  font-size: 20px;
 }
 
 .notif-link:hover {
+  background: var(--color-surface);
+  border-color: var(--color-border-strong);
   color: var(--color-primary);
+  box-shadow: 2px 2px 0 var(--color-dark);
+}
+
+.notif-link[aria-current='page'] {
+  background: var(--color-dark);
+  border-color: var(--color-dark);
+  color: #fff;
 }
 
 .notif-badge {
   position: absolute;
-  top: -8px;
-  right: -8px;
-  min-width: 16px;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  line-height: 18px;
   text-align: center;
   background: var(--color-primary);
   color: #fff;
+  border: 2px solid var(--color-bg);
   border-radius: var(--radius-pill);
   font-family: var(--font-display);
   font-size: 0.65rem;
