@@ -94,11 +94,13 @@ export default function QuickViewModal({ product, isOpen, onClose }) {
                   <button
                     key={s}
                     type="button"
-                    className={`size-chip${selectedSize === s ? ' selected' : ''}${sOut ? ' is-out-of-stock' : ''}`}
+                    className={`size-chip size-chip--stock${selectedSize === s ? ' selected' : ''}${sOut ? ' is-out-of-stock' : ''}`}
                     title={sOut ? `Size ${s} - Hết hàng` : `Size ${s} - Còn ${sStock} đôi`}
+                    aria-label={`Size ${s}: ${sStock} đôi`}
                     onClick={() => setSelectedSize(s)}
                   >
-                    {s}
+                    <span>{s}</span>
+                    <span className="size-chip-stock">{sStock} đôi</span>
                   </button>
                 );
               })}

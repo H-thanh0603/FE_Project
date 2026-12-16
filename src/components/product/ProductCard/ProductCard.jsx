@@ -129,11 +129,13 @@ export default function ProductCard({ product, onQuickView }) {
               <button
                 key={s}
                 type="button"
-                className={`size-chip${size === s ? ' selected' : ''}${sOut ? ' is-out-of-stock' : ''}`}
+                className={`size-chip size-chip--stock${size === s ? ' selected' : ''}${sOut ? ' is-out-of-stock' : ''}`}
                 title={sOut ? `Size ${s} - Hết hàng` : `Size ${s} - Còn ${stockMap[s]} đôi`}
+                aria-label={`Size ${s}: ${stockMap[s] ?? 0} đôi`}
                 onClick={() => setSize(s)}
               >
-                {s}
+                <span>{s}</span>
+                <span className="size-chip-stock">{stockMap[s] ?? 0} đôi</span>
               </button>
             );
           })}
