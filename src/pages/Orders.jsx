@@ -3,9 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useNotifications } from '../context/NotificationContext';
-import useCatalog from '../hooks/useCatalog';
 import Loading from '../components/common/Loading/Loading';
-import { restoreStockForItems } from '../services/stockService';
 import {
   ORDER_STATUS,
   canCancelOrder,
@@ -60,7 +58,6 @@ export default function Orders() {
   const [searchQuery, setSearchQuery] = useState('');
   const { addItem } = useCart();
   const { pushNotification } = useNotifications();
-  const { getProductById } = useCatalog();
 
   const statusCounts = useMemo(() => {
     const counts = {
@@ -101,14 +98,13 @@ export default function Orders() {
 
   const handleCancel = async (order) => {
     try {
-      const updated = await updateOrderStatus({
+      await updateOrderStatus({
         id: order.id,
         status: ORDER_STATUS.CANCELLED,
         userId: ownerId,
       }).unwrap();
-      restoreStockForItems(updated.items, getProductById);
       setConfirmCancelId(null);
-      setActionMessage(`Đã hủy đơn ${order.id} và hoàn lại tồn kho (mô phỏng).`);
+      setActionMessage(`Đã hủy đơn ${order.id}; API đã hoàn lại tồn kho.`);
       pushNotification({
         title: 'Đơn hàng đã hủy',
         message: `Đơn ${order.id} đã được hủy (mô phỏng).`,

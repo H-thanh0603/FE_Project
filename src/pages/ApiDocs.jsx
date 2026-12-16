@@ -13,6 +13,8 @@ const API_MODULES = [
   { value: 'Sản phẩm', label: 'Sản phẩm' },
   { value: 'Thương hiệu', label: 'Thương hiệu' },
   { value: 'Giỏ hàng', label: 'Giỏ hàng' },
+  { value: 'Checkout', label: 'Checkout' },
+  { value: 'Inventory', label: 'Tồn kho' },
   { value: 'Đơn hàng', label: 'Đơn hàng' },
   { value: 'Đánh giá', label: 'Đánh giá' },
   { value: 'Mã giảm giá', label: 'Mã giảm giá' },
@@ -22,6 +24,7 @@ const PRODUCT_ID = 'kinetic-phantom-velocity';
 const BRAND_ID = 'kinetic';
 const ADDRESS_ID = 'replace-with-address-id';
 const CART_LINE_ID = 'replace-with-cart-line-id';
+const RESERVATION_ID = 'replace-with-reservation-id';
 
 const API_EXAMPLES = [
   { label: 'Users · Danh sách tài khoản', method: 'GET', path: '/api/users' },
@@ -189,18 +192,50 @@ const API_EXAMPLES = [
     body: { code: 'WELCOME10' },
   },
   { label: 'Giỏ hàng · Bỏ mã giảm giá', method: 'DELETE', path: '/api/cart/coupon', auth: true },
-  { label: 'Đơn hàng · Danh sách', method: 'GET', path: '/api/orders' },
+  {
+    label: 'Checkout · Báo giá',
+    method: 'GET',
+    path: '/api/checkout/quote?shippingId=standard',
+    auth: true,
+  },
+  {
+    label: 'Inventory · Giữ hàng 10 phút',
+    method: 'POST',
+    path: '/api/inventory/reservations',
+    auth: true,
+    headers: { 'Idempotency-Key': 'demo-reservation-1' },
+    body: { shippingId: 'standard', quoteFingerprint: 'copy-from-quote-response' },
+  },
+  { label: 'Đơn hàng · Danh sách', method: 'GET', path: '/api/orders', auth: true },
   {
     label: 'Đơn hàng · Tạo',
     method: 'POST',
     path: '/api/orders',
-    body: { items: [{ productId: PRODUCT_ID, quantity: 1 }], total: 1000000 },
+    auth: true,
+    headers: { 'Idempotency-Key': 'demo-order-1' },
+    body: {
+      reservationId: RESERVATION_ID,
+      shippingId: 'standard',
+      customer: {
+        name: 'Nguyễn Văn A',
+        phone: '0987654321',
+        email: 'a@example.com',
+        address: 'Địa chỉ nhận hàng',
+      },
+      payment: { id: 'cod' },
+    },
   },
-  { label: 'Đơn hàng · Chi tiết', method: 'GET', path: '/api/orders/replace-with-order-id' },
+  {
+    label: 'Đơn hàng · Chi tiết',
+    method: 'GET',
+    path: '/api/orders/replace-with-order-id?userId=replace-with-user-id',
+    auth: true,
+  },
   {
     label: 'Đơn hàng · Cập nhật trạng thái',
     method: 'PATCH',
     path: '/api/orders/replace-with-order-id/status',
+    auth: true,
     body: { status: 'confirmed' },
   },
   { label: 'Đánh giá · Danh sách', method: 'GET', path: '/api/reviews' },
@@ -303,11 +338,12 @@ export default function ApiDocs() {
     setSelectedExample(selectedIndex);
     const example = API_EXAMPLES[Number(selectedIndex)];
     if (!example) return;
+    const exampleHeaders = example.auth ? JSON.parse(getSessionHeaders()) : {};
     setRequestForm((current) => ({
       ...current,
       method: example.method,
       path: example.path,
-      headers: example.auth ? getSessionHeaders() : '{}',
+      headers: JSON.stringify({ ...exampleHeaders, ...example.headers }, null, 2),
       body: example.body ? JSON.stringify(example.body, null, 2) : '',
     }));
     setResponse(null);

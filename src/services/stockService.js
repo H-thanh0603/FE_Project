@@ -54,6 +54,9 @@ function getBaseSizeStock(product, size) {
 
 export function getSizeStock(product, size) {
   if (!product || size == null) return 0;
+  if (typeof product.stockBySize?.[size] === 'number') {
+    return Math.max(0, product.stockBySize[size]);
+  }
   const overrides = readJson(STORAGE_KEYS.STOCK_OVERRIDES, {});
   const key = `${product.id}:${size}`;
   if (typeof overrides[key] === 'number') {
@@ -69,84 +72,6 @@ export function getProductStockMap(product) {
     map[size] = getSizeStock(product, size);
   });
   return map;
-}
-
-/**
- * Trừ tồn kho mô phỏng sau khi đặt hàng thành công.
- */
-export function deductStockForItems(items, productLookup) {
-  if (!Array.isArray(items) || items.length === 0) return;
-  const overrides = readJson(STORAGE_KEYS.STOCK_OVERRIDES, {});
-  items.forEach((item) => {
-    if (!item?.id || item.size == null) return;
-    const key = `${item.id}:${item.size}`;
-    const product = productLookup ? productLookup(item.id) : null;
-    const current =
-      typeof overrides[key] === 'number'
-        ? overrides[key]
-        : product
-          ? getBaseSizeStock(product, item.size)
-          : 5;
-    overrides[key] = Math.max(0, current - (item.quantity || 1));
-  });
-  writeJson(STORAGE_KEYS.STOCK_OVERRIDES, overrides);
-}
-
-/**
- * Hoàn lại tồn kho mô phỏng khi hủy đơn hàng.
- */
-export function restoreStockForItems(items, productLookup) {
-  if (!Array.isArray(items) || items.length === 0) return;
-  const overrides = readJson(STORAGE_KEYS.STOCK_OVERRIDES, {});
-  items.forEach((item) => {
-    if (!item?.id || item.size == null) return;
-    const key = `${item.id}:${item.size}`;
-    const product = productLookup ? productLookup(item.id) : null;
-    const current =
-      typeof overrides[key] === 'number'
-        ? overrides[key]
-        : product
-          ? getBaseSizeStock(product, item.size)
-          : 0;
-    overrides[key] = current + (item.quantity || 1);
-  });
-  writeJson(STORAGE_KEYS.STOCK_OVERRIDES, overrides);
-}
-
-/**
- * Kiểm tra toàn bộ danh sách món trong giỏ có vượt tồn kho theo (id, size) hay không.
- */
-export function validateStockForItems(items, productLookup) {
-  if (!Array.isArray(items) || items.length === 0) {
-    return { ok: true, shortages: [] };
-  }
-  const grouped = new Map();
-  items.forEach((item) => {
-    if (!item?.id || item.size == null) return;
-    const key = `${item.id}:${item.size}`;
-    const prev = grouped.get(key);
-    grouped.set(key, {
-      id: item.id,
-      name: item.name ?? item.id,
-      size: item.size,
-      requested: (prev?.requested ?? 0) + (item.quantity || 0),
-    });
-  });
-
-  const shortages = [];
-  grouped.forEach((entry) => {
-    const product = productLookup ? productLookup(entry.id) : null;
-    if (!product) {
-      shortages.push({ ...entry, available: 0 });
-      return;
-    }
-    const available = getSizeStock(product, entry.size);
-    if (entry.requested > available) {
-      shortages.push({ ...entry, available });
-    }
-  });
-
-  return { ok: shortages.length === 0, shortages };
 }
 
 export function getRestockSubscriptions() {

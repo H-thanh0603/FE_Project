@@ -12,6 +12,7 @@ import originalProducts from '../data/products.json';
 import originalBrands from '../data/brands.json';
 import { calculateDiscount, COUPONS, validateCoupon } from './couponService.js';
 import {
+  SHIPPING_METHODS,
   calculateShippingCost,
   calculateTotal,
   getShippingMethod,
@@ -20,10 +21,11 @@ import { INITIAL_REVIEWS } from './reviewService.js';
 import { hashPassword, verifyPassword } from './authCrypto.js';
 import { getSizeStock } from './stockService.js';
 import { STORAGE_KEYS } from '../utils/constants.js';
-import { isEmail, isPhone } from '../utils/validators.js';
+import { isEmail, isNotEmpty, isPhone } from '../utils/validators.js';
 
 const DB_KEY = STORAGE_KEYS.MOCK_DB;
 const CATALOG_VERSION = 5;
+const RESERVATION_TTL_MS = 10 * 60 * 1000;
 const DELAY_MIN = 200;
 const DELAY_MAX = 600;
 let mockOrderSeq = 0;
@@ -32,6 +34,42 @@ let mockOrderSeq = 0;
 
 function getStorage() {
   return typeof globalThis !== 'undefined' ? globalThis.localStorage : null;
+}
+
+function inventoryKey(productId, size) {
+  return `${productId}:${size}`;
+}
+
+function createInventory(products) {
+  return Object.fromEntries(
+    products.flatMap((product) =>
+      (product.sizes || []).map((size) => [
+        inventoryKey(product.id, size),
+        getSizeStock(product, size),
+      ]),
+    ),
+  );
+}
+
+function releaseReservation(db, reservation, status, now = Date.now()) {
+  if (reservation.status !== 'reserved') return false;
+  for (const item of reservation.items) {
+    const key = inventoryKey(item.id, item.size);
+    db.inventory[key] = (db.inventory[key] ?? 0) + item.quantity;
+  }
+  reservation.status = status;
+  reservation.releasedAt = new Date(now).toISOString();
+  return true;
+}
+
+function releaseExpiredReservations(db, now = Date.now()) {
+  let released = false;
+  for (const reservation of db.reservations) {
+    if (reservation.status === 'reserved' && reservation.expiresAt <= now) {
+      released = releaseReservation(db, reservation, 'expired', now) || released;
+    }
+  }
+  return released;
 }
 
 function getDb() {
@@ -53,6 +91,10 @@ function initDb() {
     brands: originalBrands,
     carts: {},
     orders: [],
+    inventory: createInventory(originalProducts),
+    reservations: [],
+    reservationRequests: {},
+    orderIdempotency: {},
     reviews: clone(INITIAL_REVIEWS),
     reviewsSeeded: true,
     notifications: [],
@@ -196,6 +238,34 @@ function loadDb() {
     existing.orders = [];
     migrated = true;
   }
+  if (!existing.inventory || typeof existing.inventory !== 'object' || Array.isArray(existing.inventory)) {
+    existing.inventory = createInventory(
+      Array.isArray(existing.products) ? existing.products : originalProducts,
+    );
+    migrated = true;
+  } else {
+    for (const product of existing.products || []) {
+      for (const size of product.sizes || []) {
+        const key = inventoryKey(product.id, size);
+        if (!Number.isFinite(existing.inventory[key]) || existing.inventory[key] < 0) {
+          existing.inventory[key] = getSizeStock(product, size);
+          migrated = true;
+        }
+      }
+    }
+  }
+  if (!Array.isArray(existing.reservations)) {
+    existing.reservations = [];
+    migrated = true;
+  }
+  if (!existing.reservationRequests || typeof existing.reservationRequests !== 'object' || Array.isArray(existing.reservationRequests)) {
+    existing.reservationRequests = {};
+    migrated = true;
+  }
+  if (!existing.orderIdempotency || typeof existing.orderIdempotency !== 'object' || Array.isArray(existing.orderIdempotency)) {
+    existing.orderIdempotency = {};
+    migrated = true;
+  }
   if (!Array.isArray(existing.couponRedemptions)) {
     existing.couponRedemptions = existing.orders
       .filter((order) => order?.userId && order.discount?.code)
@@ -311,9 +381,29 @@ async function router(method, path, params, body, headers, db) {
     json(status, { error: message, ...extra });
 
   /* helpers */
+  const getInventoryStock = (product, size) => {
+    if (!product || !product.sizes?.includes(size)) return 0;
+    const stock = db.inventory[inventoryKey(product.id, size)];
+    return Number.isFinite(stock) ? Math.max(0, stock) : getSizeStock(product, size);
+  };
+  const withInventoryStock = (product) => {
+    const result = clone(product);
+    result.stockBySize = Object.fromEntries(
+      (result.sizes || []).map((size) => [size, getInventoryStock(result, size)]),
+    );
+    return result;
+  };
+  const ensureProductInventory = (product) => {
+    for (const size of product.sizes || []) {
+      const key = inventoryKey(product.id, size);
+      if (!Number.isFinite(db.inventory[key]) || db.inventory[key] < 0) {
+        db.inventory[key] = getSizeStock(product, size);
+      }
+    }
+  };
   const findProduct = (id) => {
     const p = db.products.find((x) => x.id === id);
-    return p ? clone(p) : null;
+    return p ? withInventoryStock(p) : null;
   };
   const isValidProduct = (product) =>
     product &&
@@ -480,6 +570,113 @@ async function router(method, path, params, body, headers, db) {
     cart.coupon = couponResult.ok ? couponResult.coupon : null;
     if (JSON.stringify(cart) !== previousCart) saveDb(db);
     return { cart };
+  };
+  const buildCheckoutQuote = (userId, shippingId) => {
+    if (!SHIPPING_METHODS.some((method) => method.id === shippingId)) {
+      return { response: error(422, 'Phương thức vận chuyển không hợp lệ.') };
+    }
+    const cartResult = getCartForOwner(userId);
+    if (cartResult.response) return cartResult;
+    const { cart } = cartResult;
+    if (!cart.items.length) return { response: error(422, 'Giỏ hàng trống.') };
+
+    const groups = new Map();
+    const shortages = [];
+    for (const item of cart.items) {
+      const product = db.products.find((entry) => entry.id === item.id);
+      if (!product || !product.sizes?.includes(item.size) || item.unavailable) {
+        shortages.push({
+          id: item.id,
+          name: item.name,
+          size: item.size,
+          requested: item.quantity,
+          available: 0,
+        });
+        continue;
+      }
+      const key = inventoryKey(item.id, item.size);
+      const group = groups.get(key);
+      groups.set(key, {
+        id: item.id,
+        name: product.name,
+        size: item.size,
+        requested: (group?.requested ?? 0) + item.quantity,
+      });
+    }
+    for (const [key, item] of groups) {
+      const product = db.products.find((entry) => entry.id === item.id);
+      const available = getInventoryStock(product, item.size);
+      if (item.requested > available) {
+        shortages.push({ ...item, available });
+      }
+      groups.set(key, { ...item, available });
+    }
+    if (shortages.length) {
+      return {
+        response: error(409, 'Sản phẩm trong giỏ đã hết hàng hoặc vượt tồn kho.', { shortages }),
+      };
+    }
+
+    const items = cart.items.map((item) => {
+      const product = db.products.find((entry) => entry.id === item.id);
+      return {
+        ...item,
+        name: product.name,
+        price: product.price,
+        image: product.colorways?.find((entry) => entry.name === item.colorway)?.image ||
+          product.image ||
+          '',
+      };
+    });
+    const subtotal = calculateTotal(items);
+    const couponResult =
+      typeof cart.coupon?.code === 'string'
+        ? validateCouponForOwner(cart.coupon.code, subtotal, userId)
+        : { ok: false };
+    if (cart.coupon && !couponResult.ok) {
+      return { response: error(422, couponResult.error) };
+    }
+    const activeCoupon = couponResult.ok ? couponResult.coupon : null;
+    const discountAmount = calculateDiscount(activeCoupon, subtotal);
+    const shippingMethod = getShippingMethod(shippingId);
+    const shippingOptions = SHIPPING_METHODS.map((method) => ({
+      id: method.id,
+      name: method.name,
+      cost: calculateShippingCost(subtotal, method.id),
+    }));
+    const shippingCost = calculateShippingCost(subtotal, shippingMethod.id);
+    const total = Math.max(0, subtotal - discountAmount) + shippingCost;
+    const fingerprint = JSON.stringify({
+      items: items.map(({ id, size, colorway, quantity, price }) => ({
+        id,
+        size,
+        colorway: colorway ?? null,
+        quantity,
+        price,
+      })),
+      couponCode: activeCoupon?.code ?? null,
+      subtotal,
+      discountAmount,
+      shippingId: shippingMethod.id,
+      shippingCost,
+      total,
+    });
+    return {
+      cart,
+      quote: {
+        items,
+        subtotal,
+        discount: { code: activeCoupon?.code ?? null, amount: discountAmount },
+        shipping: {
+          id: shippingMethod.id,
+          name: shippingMethod.name,
+          cost: shippingCost,
+        },
+        shippingOptions,
+        total,
+        fingerprint,
+      },
+    };
   };
 
   const addressCollectionPath = path === '/api/addresses';
@@ -1079,13 +1276,16 @@ async function router(method, path, params, body, headers, db) {
         return va < vb ? -dir : va > vb ? dir : 0;
       });
     }
-    return json(200, list);
+    return json(200, list.map(withInventoryStock));
   }
 
   const productsByBrandMatch = path.match(/^\/api\/product\/([^/]+)$/);
   if (productsByBrandMatch && method === 'GET') {
     const brandId = productsByBrandMatch[1];
-    return json(200, clone(db.products.filter((product) => product.brandId === brandId)));
+    return json(
+      200,
+      db.products.filter((product) => product.brandId === brandId).map(withInventoryStock),
+    );
   }
 
   const prodMatch = path.match(/^\/api\/products\/(.+)$/);
@@ -1110,8 +1310,9 @@ async function router(method, path, params, body, headers, db) {
       return error(409, 'ID hoặc SKU sản phẩm đã tồn tại.');
     }
     db.products.push(clone(newProduct));
+    ensureProductInventory(newProduct);
     saveDb(db);
-    return json(201, clone(newProduct));
+    return json(201, withInventoryStock(newProduct));
   }
 
   if (prodMatch && method === 'PUT') {
@@ -1131,8 +1332,9 @@ async function router(method, path, params, body, headers, db) {
       return error(409, 'SKU sản phẩm đã tồn tại.');
     }
     db.products[idx] = updatedProduct;
+    ensureProductInventory(updatedProduct);
     saveDb(db);
-    return json(200, clone(db.products[idx]));
+    return json(200, withInventoryStock(db.products[idx]));
   }
 
   if (prodMatch && method === 'PATCH') {
@@ -1152,8 +1354,9 @@ async function router(method, path, params, body, headers, db) {
       return error(409, 'SKU sản phẩm đã tồn tại.');
     }
     db.products[idx] = updatedProduct;
+    ensureProductInventory(updatedProduct);
     saveDb(db);
-    return json(200, clone(db.products[idx]));
+    return json(200, withInventoryStock(db.products[idx]));
   }
 
   if (prodMatch && method === 'DELETE') {
@@ -1265,7 +1468,7 @@ async function router(method, path, params, body, headers, db) {
       if (requestedColorway && product.colorways?.length && !selectedColorway) {
         return error(422, 'Phối màu không hợp lệ cho sản phẩm.');
       }
-      const available = getSizeStock(product, size);
+      const available = getInventoryStock(product, size);
       const inCartQuantity = cart.items.reduce(
         (sum, item) => sum + (item.id === productId && item.size === size ? item.quantity : 0),
         0,
@@ -1333,7 +1536,7 @@ async function router(method, path, params, body, headers, db) {
           return error(409, 'Sản phẩm không còn kinh doanh; chỉ có thể giảm số lượng hoặc xóa.');
         }
       } else {
-        const available = getSizeStock(product, item.size);
+        const available = getInventoryStock(product, item.size);
         const otherQuantity = cart.items.reduce(
           (sum, entry) =>
             sum +
@@ -1394,6 +1597,94 @@ async function router(method, path, params, body, headers, db) {
     return error(405, 'Method không được hỗ trợ cho giỏ hàng.');
   }
 
+  /* ─── CHECKOUT & INVENTORY RESERVATIONS ───────────────────────── */
+
+  if (path === '/api/checkout/quote' && method === 'GET') {
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    const result = buildCheckoutQuote(userId, params.shippingId || 'standard');
+    if (result.response) return result.response;
+    return json(200, result.quote);
+  }
+
+  if (path === '/api/inventory/reservations' && method === 'POST') {
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    const idempotencyKey = headers?.['idempotency-key'];
+    if (
+      typeof idempotencyKey !== 'string' ||
+      !idempotencyKey.trim() ||
+      idempotencyKey.length > 128
+    ) {
+      return error(422, 'Thiếu Idempotency-Key hợp lệ cho yêu cầu giữ hàng.');
+    }
+
+    const requestKey = `${userId}:${idempotencyKey}`;
+    const previousRequest = db.reservationRequests[requestKey];
+    if (previousRequest) {
+      const previousReservation = db.reservations.find(
+        (reservation) => reservation.id === previousRequest.reservationId,
+      );
+      if (previousRequest.fingerprint !== body?.quoteFingerprint) {
+        return error(409, 'Giỏ hàng đã thay đổi sau khi giữ hàng.');
+      }
+      if (previousReservation?.status === 'reserved') {
+        return json(200, {
+          reservationId: previousReservation.id,
+          expiresAt: previousReservation.expiresAt,
+          quote: previousReservation.quote,
+        });
+      }
+      if (previousReservation?.status === 'consumed') {
+        return json(200, {
+          reservationId: previousReservation.id,
+          expiresAt: previousReservation.expiresAt,
+          orderId: previousReservation.orderId,
+          quote: previousReservation.quote,
+          completed: true,
+        });
+      }
+      delete db.reservationRequests[requestKey];
+    }
+
+    const result = buildCheckoutQuote(userId, body?.shippingId || 'standard');
+    if (result.response) return result.response;
+    const quote = result.quote;
+    if (body?.quoteFingerprint !== quote.fingerprint) {
+      return error(409, 'Giá hoặc tồn kho đã thay đổi. Vui lòng kiểm tra lại đơn hàng.');
+    }
+
+    const now = Date.now();
+    const reservation = {
+      id: `reservation-${crypto.randomUUID()}`,
+      userId,
+      items: quote.items,
+      quote,
+      status: 'reserved',
+      createdAt: new Date(now).toISOString(),
+      expiresAt: now + RESERVATION_TTL_MS,
+    };
+    const requirements = new Map();
+    for (const item of quote.items) {
+      const key = inventoryKey(item.id, item.size);
+      requirements.set(key, (requirements.get(key) ?? 0) + item.quantity);
+    }
+    for (const [key, quantity] of requirements) {
+      db.inventory[key] -= quantity;
+    }
+    db.reservations.unshift(reservation);
+    db.reservationRequests[requestKey] = {
+      reservationId: reservation.id,
+      fingerprint: quote.fingerprint,
+    };
+    saveDb(db);
+    return json(201, {
+      reservationId: reservation.id,
+      expiresAt: reservation.expiresAt,
+      quote,
+    });
+  }
+
   /* ─── ORDERS ───────────────────────────────────────────────────── */
 
   if (path === '/api/orders' && method === 'GET') {
@@ -1405,112 +1696,120 @@ async function router(method, path, params, body, headers, db) {
   }
 
   if (path === '/api/orders' && method === 'POST') {
-    if (!body || !body.items || !body.items.length) return error(422, 'Đơn hàng phải có ít nhất một sản phẩm.');
-    const hasAuthHeader = Boolean(headers?.authorization?.trim());
-    let authenticatedOwnerId = null;
-    if (hasAuthHeader) {
-      const auth = getAuthenticatedOwner();
-      if (auth.response) return auth.response;
-      authenticatedOwnerId = auth.userId;
+    const auth = getAuthenticatedOwner();
+    if (auth.response) return auth.response;
+    const userId = auth.userId;
+    const idempotencyKey = headers?.['idempotency-key'];
+    if (
+      typeof idempotencyKey !== 'string' ||
+      !idempotencyKey.trim() ||
+      idempotencyKey.length > 128
+    ) {
+      return error(422, 'Thiếu Idempotency-Key hợp lệ cho đơn hàng.');
     }
-    if (authenticatedOwnerId && body.userId && body.userId !== authenticatedOwnerId) {
+    if (body?.userId && body.userId !== userId) {
       return error(403, 'Không thể tạo đơn hàng cho tài khoản khác.');
     }
-    const ownerId = authenticatedOwnerId || body.userId || headers?.['x-user-id'] || null;
-    let orderData = clone(body);
-
-    if (authenticatedOwnerId) {
-      const cartResult = getCartForOwner(authenticatedOwnerId);
-      if (cartResult.response) return cartResult.response;
-      const cart = cartResult.cart;
-      if (!cart.items.length) {
-        return error(422, 'Giỏ hàng trống, không thể tạo đơn hàng.');
-      }
-
-      const groups = new Map();
-      const shortages = [];
-      for (const item of cart.items) {
-        const product = db.products.find((entry) => entry.id === item.id);
-        if (!product || !product.sizes?.includes(item.size)) {
-          shortages.push({
-            id: item.id,
-            name: item.name,
-            size: item.size,
-            requested: item.quantity,
-            available: 0,
-          });
-          continue;
-        }
-        const key = `${item.id}:${item.size}`;
-        const current = groups.get(key);
-        groups.set(key, {
-          id: item.id,
-          name: item.name,
-          size: item.size,
-          requested: (current?.requested ?? 0) + item.quantity,
-          product,
-        });
-      }
-      for (const item of groups.values()) {
-        const available = getSizeStock(item.product, item.size);
-        if (item.requested > available) {
-          shortages.push({ ...item, available, product: undefined });
-        }
-      }
-      if (shortages.length) {
-        return error(409, 'Sản phẩm trong giỏ đã hết hàng hoặc vượt tồn kho.', { shortages });
-      }
-
-      const subtotal = calculateTotal(cart.items);
-      const requestedCouponCode = body.discount?.code;
-      const hasCartCoupon = typeof cart.coupon?.code === 'string';
-      if (requestedCouponCode && (!hasCartCoupon || requestedCouponCode !== cart.coupon.code)) {
-        return error(422, 'Mã giảm giá trong giỏ đã thay đổi. Vui lòng kiểm tra lại đơn hàng.');
-      }
-      const couponResult = hasCartCoupon
-        ? validateCouponForOwner(cart.coupon.code, subtotal, authenticatedOwnerId)
-        : { ok: false };
-      if (hasCartCoupon && !couponResult.ok) return error(422, couponResult.error);
-      const activeCoupon = hasCartCoupon ? couponResult.coupon : null;
-      const discount = calculateDiscount(activeCoupon, subtotal);
-      const shippingMethod = getShippingMethod(body.shipping?.id);
-      const shippingCost = calculateShippingCost(subtotal, shippingMethod.id);
-      orderData = {
-        ...orderData,
-        userId: authenticatedOwnerId,
-        items: cart.items.map(({ lineId: _lineId, unavailable: _unavailable, ...item }) => item),
-        subtotal,
-        discount: { code: activeCoupon?.code ?? null, amount: discount },
-        shipping: {
-          ...body.shipping,
-          id: shippingMethod.id,
-          name: shippingMethod.name,
-          cost: shippingCost,
-        },
-        total: Math.max(0, subtotal - discount) + shippingCost,
-      };
+    const customer = body?.customer;
+    if (
+      !customer ||
+      !isNotEmpty(customer.name) ||
+      typeof customer.phone !== 'string' ||
+      !isPhone(customer.phone) ||
+      typeof customer.email !== 'string' ||
+      !isEmail(customer.email) ||
+      !isNotEmpty(customer.address)
+    ) {
+      return error(422, 'Thông tin người nhận không hợp lệ.');
+    }
+    const paymentMethods = {
+      cod: 'Thanh toán khi nhận hàng (COD)',
+      'bank-transfer': 'Chuyển khoản ngân hàng',
+    };
+    const paymentName = paymentMethods[body?.payment?.id];
+    if (!paymentName) return error(422, 'Phương thức thanh toán không hợp lệ.');
+    if (typeof body?.reservationId !== 'string' || !body.reservationId) {
+      return error(422, 'Thiếu mã giữ hàng cho checkout.');
     }
 
-    mockOrderSeq += 1;
+    const idempotencyRecordKey = `${userId}:${idempotencyKey}`;
+    const requestFingerprint = JSON.stringify({
+      reservationId: body.reservationId,
+      shippingId: body.shippingId ?? null,
+      customer: {
+        name: customer.name.trim(),
+        phone: customer.phone,
+        email: customer.email.trim().toLowerCase(),
+        address: customer.address.trim(),
+      },
+      paymentId: body.payment.id,
+    });
+    const previousRequest = db.orderIdempotency[idempotencyRecordKey];
+    if (previousRequest) {
+      if (previousRequest.fingerprint !== requestFingerprint) {
+        return error(409, 'Idempotency-Key này đã được dùng cho nội dung đơn hàng khác.');
+      }
+      const previousOrder = db.orders.find((order) => order.id === previousRequest.orderId);
+      if (previousOrder) return json(200, clone(previousOrder));
+      return error(500, 'Không tìm thấy đơn hàng đã ghi nhận cho yêu cầu này.');
+    }
+
+    const reservation = db.reservations.find((entry) => entry.id === body.reservationId);
+    if (!reservation || reservation.userId !== userId) {
+      return error(404, 'Không tìm thấy lượt giữ hàng.');
+    }
+    if (reservation.status !== 'reserved') {
+      return error(409, 'Lượt giữ hàng không còn hiệu lực.');
+    }
+    if (reservation.expiresAt <= Date.now()) {
+      releaseReservation(db, reservation, 'expired');
+      saveDb(db);
+      return error(410, 'Thời gian giữ hàng đã hết hạn. Vui lòng kiểm tra lại tồn kho.');
+    }
+
+    const quote = reservation.quote;
+    if (body.shippingId && body.shippingId !== quote.shipping.id) {
+      return error(409, 'Phương thức vận chuyển đã thay đổi sau khi giữ hàng.');
+    }
+    const now = new Date().toISOString();
     const newOrder = {
-      ...orderData,
-      ...(ownerId ? { userId: ownerId } : {}),
-      id: `order-${Date.now()}-${mockOrderSeq}`,
-      createdAt: new Date().toISOString(),
+      id: `order-${Date.now()}-${++mockOrderSeq}`,
+      userId,
+      customer: {
+        name: customer.name.trim(),
+        phone: customer.phone,
+        email: customer.email.trim().toLowerCase(),
+        address: customer.address.trim(),
+      },
+      items: reservation.items.map(
+        ({ lineId: _lineId, unavailable: _unavailable, ...item }) => item,
+      ),
+      subtotal: quote.subtotal,
+      discount: clone(quote.discount),
+      shipping: clone(quote.shipping),
+      payment: { id: body.payment.id, name: paymentName, simulated: true },
+      total: quote.total,
+      reservationId: reservation.id,
+      createdAt: now,
       status: 'pending',
     };
+
     db.orders.unshift(newOrder);
-    if (authenticatedOwnerId && orderData.discount?.code) {
+    reservation.status = 'consumed';
+    reservation.orderId = newOrder.id;
+    if (newOrder.discount.code) {
       db.couponRedemptions.push({
-        couponCode: orderData.discount.code,
-        userId: authenticatedOwnerId,
+        couponCode: newOrder.discount.code,
+        userId,
         orderId: newOrder.id,
-        redeemedAt: newOrder.createdAt,
+        redeemedAt: now,
       });
     }
-    if (authenticatedOwnerId) {
-      db.carts[authenticatedOwnerId] = { items: [], coupon: null };
-    }
+    db.orderIdempotency[idempotencyRecordKey] = {
+      fingerprint: requestFingerprint,
+      orderId: newOrder.id,
+    };
+    db.carts[userId] = { items: [], coupon: null };
     saveDb(db);
     return json(201, clone(newOrder));
   }
@@ -1527,9 +1826,13 @@ async function router(method, path, params, body, headers, db) {
 
   const orderStatusMatch = path.match(/^\/api\/orders\/([^/]+)\/status$/);
   if (orderStatusMatch && method === 'PATCH') {
-    const ownerId = body?.userId || params.userId || headers?.['x-user-id'] || null;
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    if (body?.userId && body.userId !== userId) {
+      return error(403, 'Không thể cập nhật đơn hàng của tài khoản khác.');
+    }
     const order = db.orders.find(
-      (o) => o.id === orderStatusMatch[1] && (!ownerId || o.userId === ownerId),
+      (o) => o.id === orderStatusMatch[1] && o.userId === userId,
     );
     if (!order) return error(404, 'Không tìm thấy đơn hàng.');
     const nextStatus = body?.status;
@@ -1547,6 +1850,20 @@ async function router(method, path, params, body, headers, db) {
     order.status = nextStatus;
     if (nextStatus === 'cancelled') {
       order.cancelledAt = new Date().toISOString();
+      const reservation = db.reservations.find((entry) => entry.id === order.reservationId);
+      if (reservation?.status === 'consumed') {
+        for (const item of reservation.items) {
+          const key = inventoryKey(item.id, item.size);
+          db.inventory[key] = (db.inventory[key] ?? 0) + item.quantity;
+        }
+        reservation.status = 'released';
+        reservation.releasedAt = order.cancelledAt;
+      } else if (!order.reservationId) {
+        for (const item of order.items || []) {
+          const key = inventoryKey(item.id, item.size);
+          db.inventory[key] = (db.inventory[key] ?? 0) + item.quantity;
+        }
+      }
     } else {
       order.statusUpdatedAt = new Date().toISOString();
     }
@@ -1635,6 +1952,7 @@ export async function request({ method = 'GET', url, body, headers = {} }) {
 
   const { path, params } = parseUrl(url);
   const db = loadDb();
+  if (releaseExpiredReservations(db)) saveDb(db);
 
   let parsedBody;
   if (body && typeof body === 'string') {

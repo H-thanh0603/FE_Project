@@ -24,16 +24,22 @@ export const ordersApi = catalogApi.injectEndpoints({
       providesTags: (_result, _error, { id }) => [{ type: 'Order', id }],
     }),
     createOrder: builder.mutation({
-      query: (body) => ({
+      query: ({ idempotencyKey, ...body }) => ({
         url: 'orders',
         method: 'POST',
+        ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
         body,
       }),
-      invalidatesTags: (_result, _error, { userId }) => [
-        { type: 'Order', id: 'LIST' },
-        { type: 'Coupon', id: 'LIST' },
-        ...(userId ? [{ type: 'Cart', id: userId }] : [{ type: 'Cart' }]),
-      ],
+      invalidatesTags: (result, _error, { userId }) => (
+        result
+          ? [
+              { type: 'Order', id: 'LIST' },
+              { type: 'Coupon', id: 'LIST' },
+              'Products',
+              ...(userId ? [{ type: 'Cart', id: userId }] : [{ type: 'Cart' }]),
+            ]
+          : []
+      ),
     }),
     updateOrderStatus: builder.mutation({
       query: ({ id, status, userId }) => ({
@@ -44,6 +50,7 @@ export const ordersApi = catalogApi.injectEndpoints({
       invalidatesTags: (_result, _error, { id }) => [
         { type: 'Order', id },
         { type: 'Order', id: 'LIST' },
+        'Products',
       ],
     }),
   }),
