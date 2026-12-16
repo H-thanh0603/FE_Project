@@ -50,23 +50,36 @@ export default function CouponSuggestions() {
             const isApplied = coupon?.code === c.code;
             const eligible = total >= (c.minSubtotal ?? 0);
             const isApplying = applyingCode === c.code;
+            const isExpired = c.expiresAt && Date.parse(c.expiresAt) <= Date.now();
+            const isExhausted = Number.isFinite(c.remainingUses) && c.remainingUses <= 0;
+            const expiryLabel = c.expiresAt
+              ? new Date(c.expiresAt).toLocaleDateString('vi-VN')
+              : null;
 
             return (
               <div key={c.code} className="coupon-ticket">
                 <div className="coupon-ticket-info">
                   <span className="coupon-ticket-code">{c.code}</span>
                   <span className="coupon-ticket-desc">{c.label}</span>
+                  <span className="coupon-ticket-meta">
+                    {Number.isFinite(c.remainingUses) ? `Còn ${c.remainingUses} lượt` : ''}
+                    {expiryLabel ? ` · Hạn ${expiryLabel}` : ''}
+                  </span>
                 </div>
                 <button
                   type="button"
                   className={`coupon-ticket-btn${isApplied ? ' applied' : ''}`}
                   onClick={() => handleApply(c.code)}
-                  disabled={isApplied || !eligible || Boolean(applyingCode)}
+                  disabled={isApplied || !eligible || isExpired || isExhausted || Boolean(applyingCode)}
                 >
                   {isApplied
                     ? 'Đã áp dụng'
                     : isApplying
                       ? 'Đang áp...'
+                      : isExpired
+                        ? 'Đã hết hạn'
+                        : isExhausted
+                          ? 'Hết lượt'
                       : eligible
                         ? 'Áp dụng'
                         : 'Chưa đủ điều kiện'}

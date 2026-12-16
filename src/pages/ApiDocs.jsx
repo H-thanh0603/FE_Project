@@ -215,6 +215,7 @@ const API_EXAMPLES = [
     label: 'Mã giảm giá · Kiểm tra',
     method: 'POST',
     path: '/api/coupons/validate',
+    auth: true,
     body: { code: 'WELCOME10', subtotal: 1000000 },
   },
   { label: 'Thông báo · Danh sách', method: 'GET', path: '/api/notifications' },

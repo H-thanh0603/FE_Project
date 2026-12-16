@@ -31,6 +31,7 @@ export const ordersApi = catalogApi.injectEndpoints({
       }),
       invalidatesTags: (_result, _error, { userId }) => [
         { type: 'Order', id: 'LIST' },
+        { type: 'Coupon', id: 'LIST' },
         ...(userId ? [{ type: 'Cart', id: userId }] : [{ type: 'Cart' }]),
       ],
     }),

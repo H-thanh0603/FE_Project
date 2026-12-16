@@ -70,6 +70,11 @@
   color: var(--color-muted);
 }
 
+.coupon-ticket-meta {
+  font-size: 0.72rem;
+  color: var(--color-muted);
+}
+
 .coupon-ticket-btn {
   background: var(--color-dark);
   color: #fff;

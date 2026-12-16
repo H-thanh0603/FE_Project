@@ -119,6 +119,144 @@ test('nâng cấp mock catalog cũ và khôi phục sản phẩm bị thiếu', 
   }
 });
 
+test('fake coupon API enforces expiry, total quota, one use per user and first-order eligibility', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const createUser = async (name, email) => {
+      const registration = await request({
+        method: 'POST',
+        url: '/api/auth/register',
+        body: { name, email, phone: '0987654321', password: 'password123' },
+      });
+      const login = await request({
+        method: 'POST',
+        url: '/api/auth/login',
+        body: { email, password: 'password123' },
+      });
+      return {
+        id: registration.data.id,
+        headers: { authorization: `Bearer ${login.data.token}` },
+      };
+    };
+    const firstUser = await createUser('Coupon Owner', 'coupon-owner@example.com');
+    const secondUser = await createUser('Second Owner', 'second-owner@example.com');
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    const productId = 'kinetic-phantom-velocity';
+    const product = db.products.find((entry) => entry.id === productId);
+    product.stockBySize = { 40: 10 };
+    db.coupons.find((coupon) => coupon.code === 'WELCOME10').usageLimit = 1;
+    db.coupons.find((coupon) => coupon.code === 'KINETIC200').minSubtotal = 0;
+    const expiredCoupon = db.coupons.find((coupon) => coupon.code === 'SUMMER15');
+    expiredCoupon.minSubtotal = 0;
+    expiredCoupon.expiresAt = '2020-01-01T00:00:00.000Z';
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(db));
+
+    const unauthenticatedValidation = await request({
+      method: 'POST',
+      url: '/api/coupons/validate',
+      body: { code: 'WELCOME10', subtotal: product.price },
+    });
+    assert.equal(unauthenticatedValidation.status, 401);
+
+    const listedCoupons = await request({ method: 'GET', url: '/api/coupons' });
+    assert.equal(listedCoupons.data.find((coupon) => coupon.code === 'WELCOME10').remainingUses, 1);
+    const authenticatedValidation = await request({
+      method: 'POST',
+      url: '/api/coupons/validate',
+      headers: firstUser.headers,
+      body: { code: 'WELCOME10', subtotal: product.price },
+    });
+    assert.equal(authenticatedValidation.status, 200);
+    assert.equal(authenticatedValidation.data.coupon.code, 'WELCOME10');
+
+    const addItem = (user) => request({
+      method: 'POST',
+      url: '/api/cart/items',
+      headers: user.headers,
+      body: { productId, size: 40, quantity: 1 },
+    });
+    const applyCoupon = (user, code) => request({
+      method: 'POST',
+      url: '/api/cart/coupon',
+      headers: user.headers,
+      body: { code },
+    });
+    const placeOrder = async (user, code) => {
+      const cart = await request({
+        method: 'GET',
+        url: '/api/cart',
+        headers: user.headers,
+      });
+      return request({
+        method: 'POST',
+        url: '/api/orders',
+        headers: user.headers,
+        body: {
+          items: cart.data.items,
+          discount: { code },
+          shipping: { id: 'standard' },
+        },
+      });
+    };
+
+    assert.equal((await addItem(firstUser)).status, 200);
+    assert.equal((await applyCoupon(firstUser, 'WELCOME10')).status, 200);
+    const firstOrder = await placeOrder(firstUser, 'WELCOME10');
+    assert.equal(firstOrder.status, 201);
+    assert.equal(firstOrder.data.discount.code, 'WELCOME10');
+
+    const legacyDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    delete legacyDb.couponRedemptions;
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(legacyDb));
+    const couponsAfterOrder = await request({ method: 'GET', url: '/api/coupons' });
+    const welcome10 = couponsAfterOrder.data.find((coupon) => coupon.code === 'WELCOME10');
+    assert.equal(welcome10.usageCount, 1);
+    assert.equal(welcome10.remainingUses, 0);
+
+    assert.equal((await addItem(secondUser)).status, 200);
+    const exhaustedCoupon = await applyCoupon(secondUser, 'WELCOME10');
+    assert.equal(exhaustedCoupon.status, 422);
+    assert.match(exhaustedCoupon.data.error, /hết lượt/i);
+
+    const firstOrderOnlyCoupon = await applyCoupon(firstUser, 'WELCOME15');
+    assert.equal(firstOrderOnlyCoupon.status, 422);
+    assert.match(firstOrderOnlyCoupon.data.error, /đơn hàng đầu tiên/i);
+    const expiredCouponResponse = await applyCoupon(secondUser, 'SUMMER15');
+    assert.equal(expiredCouponResponse.status, 422);
+    assert.match(expiredCouponResponse.data.error, /hết hạn/i);
+
+    assert.equal((await applyCoupon(secondUser, 'KINETIC200')).status, 200);
+    assert.equal((await placeOrder(secondUser, 'KINETIC200')).status, 201);
+    assert.equal((await addItem(secondUser)).status, 200);
+    const repeatedCoupon = await applyCoupon(secondUser, 'KINETIC200');
+    assert.equal(repeatedCoupon.status, 422);
+    assert.match(repeatedCoupon.data.error, /tối đa số lần/i);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
 test('fake cart API tách theo tài khoản, migrate dữ liệu cũ và kiểm tra tồn kho/coupon', async () => {
   const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const values = new Map();

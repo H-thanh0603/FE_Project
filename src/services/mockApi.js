@@ -57,6 +57,7 @@ function initDb() {
     reviewsSeeded: true,
     notifications: [],
     coupons: clone(COUPONS),
+    couponRedemptions: [],
     users: [],
     addresses: {},
     authTokens: {},
@@ -170,8 +171,40 @@ function loadDb() {
     existing.sourceProductIds = [...sourceProductIds];
     existing.sourceProductImages = sourceProductImages;
   }
-  if (!Array.isArray(existing.coupons) || !existing.coupons.some((c) => c.label && typeof c.value === 'number')) {
-    existing.coupons = clone(COUPONS);
+  const storedCoupons = Array.isArray(existing.coupons) ? existing.coupons : [];
+  const seedCouponCodes = new Set(COUPONS.map((coupon) => coupon.code));
+  const storedCouponsByCode = new Map(
+    storedCoupons
+      .filter((coupon) => coupon && typeof coupon.code === 'string')
+      .map((coupon) => [coupon.code, coupon]),
+  );
+  const needsCouponMigration = COUPONS.some((coupon) => {
+    const storedCoupon = storedCouponsByCode.get(coupon.code);
+    return !storedCoupon || Object.keys(coupon).some((key) => !Object.hasOwn(storedCoupon, key));
+  });
+  if (!Array.isArray(existing.coupons) || needsCouponMigration) {
+    existing.coupons = [
+      ...COUPONS.map((coupon) => ({
+        ...coupon,
+        ...storedCouponsByCode.get(coupon.code),
+      })),
+      ...storedCoupons.filter((coupon) => !seedCouponCodes.has(coupon?.code)),
+    ];
+    migrated = true;
+  }
+  if (!Array.isArray(existing.orders)) {
+    existing.orders = [];
+    migrated = true;
+  }
+  if (!Array.isArray(existing.couponRedemptions)) {
+    existing.couponRedemptions = existing.orders
+      .filter((order) => order?.userId && order.discount?.code)
+      .map((order) => ({
+        couponCode: String(order.discount.code).trim().toUpperCase(),
+        userId: order.userId,
+        orderId: order.id,
+        redeemedAt: order.createdAt,
+      }));
     migrated = true;
   }
   if (!existing.reviewsSeeded) {
@@ -315,6 +348,23 @@ async function router(method, path, params, body, headers, db) {
     }
     return { userId };
   };
+  const validateCouponForOwner = (code, subtotal, ownerId) =>
+    validateCoupon(code, subtotal, {
+      coupons: db.coupons,
+      ownerId,
+      orders: db.orders,
+      redemptions: db.couponRedemptions,
+    });
+  const getCouponWithUsage = (coupon) => {
+    const usageCount = db.couponRedemptions.filter(
+      (redemption) => redemption.couponCode === coupon.code,
+    ).length;
+    return {
+      ...coupon,
+      usageCount,
+      remainingUses: Math.max(0, coupon.usageLimit - usageCount),
+    };
+  };
   const isValidAddress = (address) =>
     address &&
     typeof address.id === 'string' &&
@@ -379,7 +429,7 @@ async function router(method, path, params, body, headers, db) {
       const subtotal = calculateTotal(items);
       const couponResult =
         typeof legacyCoupon?.code === 'string'
-          ? validateCoupon(legacyCoupon.code, subtotal)
+          ? validateCouponForOwner(legacyCoupon.code, subtotal, userId)
           : { ok: false };
       db.carts[userId] = {
         items,
@@ -425,7 +475,7 @@ async function router(method, path, params, body, headers, db) {
     });
     const couponResult =
       typeof cart.coupon?.code === 'string'
-        ? validateCoupon(cart.coupon.code, calculateTotal(cart.items))
+        ? validateCouponForOwner(cart.coupon.code, calculateTotal(cart.items), userId)
         : { ok: false };
     cart.coupon = couponResult.ok ? couponResult.coupon : null;
     if (JSON.stringify(cart) !== previousCart) saveDb(db);
@@ -1252,7 +1302,7 @@ async function router(method, path, params, body, headers, db) {
       }
       const couponResult =
         typeof cart.coupon?.code === 'string'
-          ? validateCoupon(cart.coupon.code, calculateTotal(cart.items))
+          ? validateCouponForOwner(cart.coupon.code, calculateTotal(cart.items), userId)
           : { ok: false };
       cart.coupon = couponResult.ok ? couponResult.coupon : null;
       saveDb(db);
@@ -1301,7 +1351,7 @@ async function router(method, path, params, body, headers, db) {
       item.quantity = quantity;
       const couponResult =
         typeof cart.coupon?.code === 'string'
-          ? validateCoupon(cart.coupon.code, calculateTotal(cart.items))
+          ? validateCouponForOwner(cart.coupon.code, calculateTotal(cart.items), userId)
           : { ok: false };
       cart.coupon = couponResult.ok ? couponResult.coupon : null;
       saveDb(db);
@@ -1320,7 +1370,7 @@ async function router(method, path, params, body, headers, db) {
       cart.items.splice(index, 1);
       const couponResult =
         typeof cart.coupon?.code === 'string'
-          ? validateCoupon(cart.coupon.code, calculateTotal(cart.items))
+          ? validateCouponForOwner(cart.coupon.code, calculateTotal(cart.items), userId)
           : { ok: false };
       cart.coupon = couponResult.ok ? couponResult.coupon : null;
       saveDb(db);
@@ -1328,7 +1378,7 @@ async function router(method, path, params, body, headers, db) {
     }
 
     if (path === '/api/cart/coupon' && method === 'POST') {
-      const result = validateCoupon(body?.code, calculateTotal(cart.items));
+      const result = validateCouponForOwner(body?.code, calculateTotal(cart.items), userId);
       if (!result.ok) return error(422, result.error);
       cart.coupon = result.coupon;
       saveDb(db);
@@ -1412,11 +1462,16 @@ async function router(method, path, params, body, headers, db) {
       }
 
       const subtotal = calculateTotal(cart.items);
-      const couponResult =
-        typeof cart.coupon?.code === 'string'
-          ? validateCoupon(cart.coupon.code, subtotal)
-          : { ok: false };
-      const activeCoupon = couponResult.ok ? couponResult.coupon : null;
+      const requestedCouponCode = body.discount?.code;
+      const hasCartCoupon = typeof cart.coupon?.code === 'string';
+      if (requestedCouponCode && (!hasCartCoupon || requestedCouponCode !== cart.coupon.code)) {
+        return error(422, 'Mã giảm giá trong giỏ đã thay đổi. Vui lòng kiểm tra lại đơn hàng.');
+      }
+      const couponResult = hasCartCoupon
+        ? validateCouponForOwner(cart.coupon.code, subtotal, authenticatedOwnerId)
+        : { ok: false };
+      if (hasCartCoupon && !couponResult.ok) return error(422, couponResult.error);
+      const activeCoupon = hasCartCoupon ? couponResult.coupon : null;
       const discount = calculateDiscount(activeCoupon, subtotal);
       const shippingMethod = getShippingMethod(body.shipping?.id);
       const shippingCost = calculateShippingCost(subtotal, shippingMethod.id);
@@ -1445,6 +1500,14 @@ async function router(method, path, params, body, headers, db) {
       status: 'pending',
     };
     db.orders.unshift(newOrder);
+    if (authenticatedOwnerId && orderData.discount?.code) {
+      db.couponRedemptions.push({
+        couponCode: orderData.discount.code,
+        userId: authenticatedOwnerId,
+        orderId: newOrder.id,
+        redeemedAt: newOrder.createdAt,
+      });
+    }
     if (authenticatedOwnerId) {
       db.carts[authenticatedOwnerId] = { items: [], coupon: null };
     }
@@ -1522,19 +1585,17 @@ async function router(method, path, params, body, headers, db) {
   /* ─── COUPONS ──────────────────────────────────────────────────── */
 
   if (path === '/api/coupons' && method === 'GET') {
-    return json(200, clone(db.coupons));
+    return json(200, db.coupons.map(getCouponWithUsage));
   }
 
   if (path === '/api/coupons/validate' && method === 'POST') {
-    const code = String(body?.code ?? '').trim().toUpperCase();
-    if (!code) return error(422, 'Vui lòng nhập mã giảm giá.');
-    const coupon = db.coupons.find((c) => c.code === code);
-    if (!coupon) return error(404, 'Mã giảm giá không tồn tại.');
-    const subtotal = Number(body?.subtotal ?? 0);
-    if (subtotal < (coupon.minSubtotal ?? 0)) {
-      return error(422, `Mã ${coupon.code} chỉ áp dụng cho đơn từ ${coupon.minSubtotal.toLocaleString('vi-VN')}₫.`);
-    }
-    return json(200, { ok: true, valid: true, coupon: clone(coupon) });
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    if (!String(body?.code ?? '').trim()) return error(422, 'Vui lòng nhập mã giảm giá.');
+    const subtotal = Number(body?.subtotal);
+    const result = validateCouponForOwner(body.code, subtotal, userId);
+    if (!result.ok) return error(422, result.error);
+    return json(200, { ok: true, valid: true, coupon: getCouponWithUsage(result.coupon) });
   }
 
   /* ─── NOTIFICATIONS ────────────────────────────────────────────── */
