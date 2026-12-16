@@ -16,6 +16,11 @@ import RecentlyViewed from '../components/product/RecentlyViewed';
 import formatPrice from '../utils/formatPrice';
 import { isEmail } from '../utils/validators';
 import { getProductBadge } from '../utils/productLabels';
+import {
+  buildProductShareUrl,
+  resolveInitialSize,
+  shareProductLink,
+} from '../utils/shareProduct';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import SizeGuideModal from '../components/product/SizeGuideModal/SizeGuideModal';
 import Loading from '../components/common/Loading/Loading';
@@ -37,18 +42,20 @@ export default function ProductDetail() {
   const { recordView } = useRecentlyViewed();
 
   const stockMap = product ? getProductStockMap(product) : {};
-  const firstInStockSize =
-    product?.sizes?.find((s) => (stockMap[s] ?? 0) > 0) ?? product?.sizes?.[0] ?? null;
+  const requestedSizeParam = searchParams.get('size');
+  const firstInStockSize = resolveInitialSize(product?.sizes, stockMap, requestedSizeParam);
 
   const [size, setSize] = useState(firstInStockSize);
   const [quantity, setQuantity] = useState(1);
   const [justAdded, setJustAdded] = useState(false);
+  const [justShared, setJustShared] = useState(false);
   const [isSizeGuideOpen, setIsSizeGuideOpen] = useState(false);
   const [restockEmail, setRestockEmail] = useState(user?.email ?? '');
   const [restockError, setRestockError] = useState('');
   const [subscribedSizes, setSubscribedSizes] = useState({});
   const [showStickyBar, setShowStickyBar] = useState(false);
   const justAddedTimerRef = useRef(null);
+  const justSharedTimerRef = useRef(null);
   const detailActionsRef = useRef(null);
   const sizeSectionRef = useRef(null);
 
@@ -59,18 +66,31 @@ export default function ProductDetail() {
 
   useEffect(() => {
     const freshStock = product ? getProductStockMap(product) : {};
-    const initialSize =
-      product?.sizes?.find((s) => (freshStock[s] ?? 0) > 0) ?? product?.sizes?.[0] ?? null;
+    const initialSize = resolveInitialSize(product?.sizes, freshStock, requestedSizeParam);
     setSize(initialSize);
     setQuantity(1);
     setJustAdded(false);
+    setJustShared(false);
     setIsSizeGuideOpen(false);
     setRestockError('');
     if (justAddedTimerRef.current) {
       clearTimeout(justAddedTimerRef.current);
       justAddedTimerRef.current = null;
     }
-  }, [product]);
+    if (justSharedTimerRef.current) {
+      clearTimeout(justSharedTimerRef.current);
+      justSharedTimerRef.current = null;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [product?.id]);
+
+  useEffect(() => {
+    if (!product || !requestedSizeParam) return;
+    const matched = product.sizes?.find((s) => String(s) === String(requestedSizeParam));
+    if (matched !== undefined) {
+      setSize(matched);
+    }
+  }, [product, requestedSizeParam]);
 
   useEffect(() => {
     setRestockEmail(user?.email ?? '');
@@ -79,6 +99,7 @@ export default function ProductDetail() {
 
   useEffect(() => () => {
     if (justAddedTimerRef.current) clearTimeout(justAddedTimerRef.current);
+    if (justSharedTimerRef.current) clearTimeout(justSharedTimerRef.current);
   }, []);
 
   useEffect(() => {
@@ -170,11 +191,46 @@ export default function ProductDetail() {
   const handleSizeChange = (nextSize) => {
     setSize(nextSize);
     setRestockError('');
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('size', String(nextSize));
+    setSearchParams(nextParams, { replace: true });
     const nextStock = stockMap[nextSize] ?? 0;
     if (nextStock > 0) {
       setQuantity((prev) => Math.min(prev, Math.min(10, nextStock)));
     } else {
       setQuantity(1);
+    }
+  };
+
+  const handleShareProduct = async () => {
+    const shareUrl = buildProductShareUrl({
+      productId: product.id,
+      color: activeColorway?.name ?? null,
+      size,
+    });
+    const variantParts = [
+      activeColorway ? activeColorway.name : null,
+      size != null ? `Size ${size}` : null,
+    ].filter(Boolean);
+    const variantSummary = variantParts.length > 0 ? ` (${variantParts.join(' · ')})` : '';
+    const result = await shareProductLink({
+      title: `${product.name} — KINETIC`,
+      text: `${product.name}${variantSummary} · ${formatPrice(product.price)}`,
+      url: shareUrl,
+    });
+
+    if (result.mode === 'shared') {
+      showToast('Đã mở bảng chia sẻ sản phẩm.', 'success');
+    } else if (result.mode === 'copied') {
+      setJustShared(true);
+      showToast('Đã sao chép link sản phẩm kèm màu & size đang chọn.', 'success');
+      if (justSharedTimerRef.current) clearTimeout(justSharedTimerRef.current);
+      justSharedTimerRef.current = setTimeout(() => {
+        setJustShared(false);
+        justSharedTimerRef.current = null;
+      }, 2000);
+    } else if (result.mode === 'unsupported') {
+      showToast('Trình duyệt không hỗ trợ chia sẻ hoặc sao chép tự động.', 'info');
     }
   };
 
@@ -422,6 +478,18 @@ export default function ProductDetail() {
                   favorite
                 </span>
                 {wishlisted ? 'Đã yêu thích' : 'Yêu thích'}
+              </button>
+              <button
+                type="button"
+                className="btn btn--outline"
+                aria-label="Chia sẻ sản phẩm kèm màu và size đang chọn"
+                title="Chia sẻ link sản phẩm kèm màu & size"
+                onClick={handleShareProduct}
+              >
+                <span className="icon" aria-hidden="true">
+                  {justShared ? 'check' : 'share'}
+                </span>
+                {justShared ? 'Đã chép link' : 'Chia sẻ'}
               </button>
             </div>
           </div>

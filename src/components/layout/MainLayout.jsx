@@ -8,6 +8,7 @@ import ToastStack from '../common/Toast/ToastStack';
 import ScrollToTop from '../common/ScrollToTop';
 import BackToTop from '../common/BackToTop/BackToTop';
 import PwaBanner from '../common/PwaBanner/PwaBanner';
+import MobileBottomNav from './MobileBottomNav/MobileBottomNav';
 import MiniCartDrawer from '../cart/MiniCartDrawer/MiniCartDrawer';
 import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
@@ -42,6 +43,7 @@ export default function MainLayout() {
       {(!user || !isDrawerOpen) && <ToastStack />}
       {user && <MiniCartDrawer />}
       <BackToTop />
+      {!isApiDocsPage && <MobileBottomNav />}
     </div>
   );
 }

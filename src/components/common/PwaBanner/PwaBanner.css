@@ -102,3 +102,9 @@
 .pwa-install-banner__close .icon {
   font-size: 1.1rem;
 }
+
+@media (max-width: 768px) {
+  .pwa-install-banner {
+    bottom: calc(var(--mobile-nav-height, 62px) + env(safe-area-inset-bottom, 0px) + 0.75rem);
+  }
+}

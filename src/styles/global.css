@@ -71,6 +71,10 @@ h1, h2, h3, h4 {
 }
 
 /* Bố cục chung */
+:root {
+  --mobile-nav-height: 62px;
+}
+
 .app-shell {
   display: flex;
   flex-direction: column;
@@ -78,10 +82,15 @@ h1, h2, h3, h4 {
   min-height: 100dvh;
 }
 
+@media (max-width: 768px) {
+  .app-shell {
+    padding-bottom: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom, 0px));
+  }
+}
+
 @media (display-mode: standalone) {
   body {
     padding-top: env(safe-area-inset-top);
-    padding-bottom: env(safe-area-inset-bottom);
   }
 }
 
@@ -1683,13 +1692,13 @@ h1, h2, h3, h4 {
     position: fixed;
     left: 0;
     right: 0;
-    bottom: 0;
+    bottom: calc(var(--mobile-nav-height) + env(safe-area-inset-bottom, 0px));
     z-index: 40;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--spacing-2);
-    padding: var(--spacing-2) var(--spacing-3) calc(var(--spacing-2) + env(safe-area-inset-bottom, 0px));
+    padding: var(--spacing-2) var(--spacing-3);
     background: var(--color-surface-raised);
     border-top: 1px solid var(--color-border);
     box-shadow: 0 -4px 16px rgba(15, 16, 18, 0.08);
