@@ -36,10 +36,13 @@ export const ordersApi = catalogApi.injectEndpoints({
       ),
     }),
     updateOrderStatus: builder.mutation({
-      query: ({ id, status }) => ({
+      query: ({ id, status, developmentTransition }) => ({
         url: `orders/${encodeURIComponent(id)}/status`,
         method: 'PATCH',
-        body: { status },
+        body: {
+          status,
+          ...(developmentTransition ? { developmentTransition: true } : {}),
+        },
       }),
       invalidatesTags: (_result, _error, { id }) => [
         { type: 'Order', id },

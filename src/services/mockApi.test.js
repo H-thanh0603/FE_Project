@@ -1602,6 +1602,7 @@ test('orders require bearer ownership and customers cannot elevate status', asyn
       { id: 'pending-order', userId: firstUser.userId, status: 'pending', items: [] },
       { id: 'confirmed-order', userId: firstUser.userId, status: 'confirmed', items: [] },
       { id: 'delivered-order', userId: firstUser.userId, status: 'delivered', items: [] },
+      { id: 'development-order', userId: firstUser.userId, status: 'pending', items: [] },
       { id: 'other-order', userId: secondUser.userId, status: 'pending', items: [] },
     ];
     globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(db));
@@ -1621,6 +1622,7 @@ test('orders require bearer ownership and customers cannot elevate status', asyn
       'pending-order',
       'confirmed-order',
       'delivered-order',
+      'development-order',
     ]);
 
     const crossAccountRead = await request({
@@ -1654,6 +1656,17 @@ test('orders require bearer ownership and customers cannot elevate status', asyn
     });
     assert.equal(confirmedCancel.status, 422);
 
+    for (const status of ['confirmed', 'shipping', 'delivered']) {
+      const updated = await request({
+        method: 'PATCH',
+        url: '/api/orders/development-order/status',
+        headers: firstUser.headers,
+        body: { status, developmentTransition: true },
+      });
+      assert.equal(updated.status, 200);
+      assert.equal(updated.data.status, status);
+    }
+
     const earlyReturn = await request({
       method: 'POST',
       url: '/api/orders/pending-order/return-request',
@@ -1686,6 +1699,131 @@ test('orders require bearer ownership and customers cannot elevate status', asyn
       body: { reason: 'Wrong size' },
     });
     assert.equal(crossAccountReturn.status, 404);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('reviews require a delivered purchase and validate product, rating, and reviewer identity', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const registerAndLogin = async (name, email) => {
+      const registered = await request({
+        method: 'POST',
+        url: '/api/auth/register',
+        body: { name, email, password: 'password123' },
+      });
+      assert.equal(registered.status, 201);
+      const login = await request({
+        method: 'POST',
+        url: '/api/auth/login',
+        body: { email, password: 'password123' },
+      });
+      assert.equal(login.status, 200);
+      return {
+        userId: registered.data.id,
+        headers: { authorization: `Bearer ${login.data.token}` },
+      };
+    };
+    const buyer = await registerAndLogin('Nguyễn An', 'buyer@example.com');
+    const otherUser = await registerAndLogin('Lê Bình', 'other@example.com');
+    const productId = 'air-flow-glide-90';
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    db.orders = [
+      {
+        id: 'pending-review-order',
+        userId: buyer.userId,
+        status: 'pending',
+        items: [{ id: productId }],
+      },
+      {
+        id: 'delivered-review-order',
+        userId: buyer.userId,
+        status: 'delivered',
+        items: [{ id: productId }],
+      },
+      {
+        id: 'other-pending-order',
+        userId: otherUser.userId,
+        status: 'pending',
+        items: [{ id: productId }],
+      },
+    ];
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(db));
+
+    const reviewBody = { productId, rating: 5, comment: 'Giày rất êm.' };
+    const unauthenticated = await request({
+      method: 'POST',
+      url: '/api/reviews',
+      body: reviewBody,
+    });
+    assert.equal(unauthenticated.status, 401);
+
+    const notDelivered = await request({
+      method: 'POST',
+      url: '/api/reviews',
+      headers: otherUser.headers,
+      body: reviewBody,
+    });
+    assert.equal(notDelivered.status, 403);
+
+    const invalidProduct = await request({
+      method: 'POST',
+      url: '/api/reviews',
+      headers: buyer.headers,
+      body: { ...reviewBody, productId: 'missing-product' },
+    });
+    assert.equal(invalidProduct.status, 404);
+
+    for (const rating of [0, -1, 5.5, 6, '5']) {
+      const invalidRating = await request({
+        method: 'POST',
+        url: '/api/reviews',
+        headers: buyer.headers,
+        body: { ...reviewBody, rating },
+      });
+      assert.equal(invalidRating.status, 422);
+    }
+
+    const longComment = await request({
+      method: 'POST',
+      url: '/api/reviews',
+      headers: buyer.headers,
+      body: { ...reviewBody, comment: 'x'.repeat(1001) },
+    });
+    assert.equal(longComment.status, 422);
+
+    const created = await request({
+      method: 'POST',
+      url: '/api/reviews',
+      headers: buyer.headers,
+      body: { ...reviewBody, author: 'Spoofed Name' },
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.data.author, 'Nguyễn An');
+    assert.equal(created.data.verifiedPurchase, true);
+    assert.equal(created.data.rating, 5);
   } finally {
     await vite.close();
     if (previousLocalStorage) {

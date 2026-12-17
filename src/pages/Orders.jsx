@@ -7,6 +7,7 @@ import Loading from '../components/common/Loading/Loading';
 import {
   ORDER_STATUS,
   canCancelOrder,
+  getNextOrderStatus,
 } from '../services/orderService';
 import {
   useGetOrdersQuery,
@@ -93,6 +94,21 @@ export default function Orders() {
   const resetFilters = () => {
     setStatusFilter('all');
     setSearchQuery('');
+  };
+
+  const handleAdvanceStatus = async (order) => {
+    const nextStatus = getNextOrderStatus(order);
+    if (!nextStatus) return;
+    try {
+      await updateOrderStatus({
+        id: order.id,
+        status: nextStatus,
+        developmentTransition: true,
+      }).unwrap();
+      setActionMessage(`Đơn ${order.id} đã chuyển sang "${getStatusLabel(nextStatus)}".`);
+    } catch (err) {
+      setActionMessage(err?.data?.error || 'Không thể cập nhật trạng thái đơn hàng.');
+    }
   };
 
   const handleCancel = async (order) => {
@@ -257,6 +273,16 @@ export default function Orders() {
                       >
                         Mua lại
                       </button>
+                      {import.meta.env.DEV && getNextOrderStatus(order) && (
+                        <button
+                          type="button"
+                          className="btn btn--outline"
+                          disabled={isUpdating}
+                          onClick={() => handleAdvanceStatus(order)}
+                        >
+                          Cập nhật: {getStatusLabel(getNextOrderStatus(order))}
+                        </button>
+                      )}
                       {canCancelOrder(order) && (
                         confirmCancelId === order.id ? (
                           <span className="order-cancel-confirm">

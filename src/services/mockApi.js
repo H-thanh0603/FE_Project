@@ -18,6 +18,7 @@ import {
   getShippingMethod,
 } from './cartService.js';
 import { INITIAL_REVIEWS } from './reviewService.js';
+import { getNextOrderStatus, ORDER_STATUS } from './orderService.js';
 import { hashPassword, verifyPassword } from './authCrypto.js';
 import { getSizeStock } from './stockService.js';
 import { STORAGE_KEYS } from '../utils/constants.js';
@@ -1850,24 +1851,34 @@ async function router(method, path, params, body, headers, db) {
     if (!order) return error(404, 'Không tìm thấy đơn hàng.');
     const nextStatus = body?.status;
     const currentStatus = order.status ?? 'pending';
-    if (nextStatus !== 'cancelled' || currentStatus !== 'pending') {
+    const isCancellation =
+      nextStatus === ORDER_STATUS.CANCELLED && currentStatus === ORDER_STATUS.PENDING;
+    const isDevelopmentTransition =
+      import.meta.env.DEV &&
+      body?.developmentTransition === true &&
+      nextStatus === getNextOrderStatus(order);
+    if (!isCancellation && !isDevelopmentTransition) {
       return error(422, 'Trạng thái hiện tại không cho phép thao tác này.');
     }
     order.status = nextStatus;
-    order.cancelledAt = new Date().toISOString();
-    const reservation = db.reservations.find((entry) => entry.id === order.reservationId);
-    if (reservation?.status === 'consumed') {
-      for (const item of reservation.items) {
-        const key = inventoryKey(item.id, item.size);
-        db.inventory[key] = (db.inventory[key] ?? 0) + item.quantity;
+    if (isCancellation) {
+      order.cancelledAt = new Date().toISOString();
+      const reservation = db.reservations.find((entry) => entry.id === order.reservationId);
+      if (reservation?.status === 'consumed') {
+        for (const item of reservation.items) {
+          const key = inventoryKey(item.id, item.size);
+          db.inventory[key] = (db.inventory[key] ?? 0) + item.quantity;
+        }
+        reservation.status = 'released';
+        reservation.releasedAt = order.cancelledAt;
+      } else if (!order.reservationId) {
+        for (const item of order.items || []) {
+          const key = inventoryKey(item.id, item.size);
+          db.inventory[key] = (db.inventory[key] ?? 0) + item.quantity;
+        }
       }
-      reservation.status = 'released';
-      reservation.releasedAt = order.cancelledAt;
-    } else if (!order.reservationId) {
-      for (const item of order.items || []) {
-        const key = inventoryKey(item.id, item.size);
-        db.inventory[key] = (db.inventory[key] ?? 0) + item.quantity;
-      }
+    } else {
+      order.statusUpdatedAt = new Date().toISOString();
     }
     saveDb(db);
     return json(200, clone(order));
@@ -1911,15 +1922,40 @@ async function router(method, path, params, body, headers, db) {
   }
 
   if (path === '/api/reviews' && method === 'POST') {
-    if (!body || !body.productId || !body.rating || !String(body.comment || '').trim()) {
+    const auth = getAuthenticatedOwner();
+    if (auth.response) return auth.response;
+
+    const productId = typeof body?.productId === 'string' ? body.productId.trim() : '';
+    const comment = typeof body?.comment === 'string' ? body.comment.trim() : '';
+    if (!productId || !comment) {
       return error(422, 'Thiếu productId, rating hoặc nội dung nhận xét.');
     }
+    if (comment.length > 1000) {
+      return error(422, 'Nội dung nhận xét không được vượt quá 1000 ký tự.');
+    }
+    if (!Number.isInteger(body.rating) || body.rating < 1 || body.rating > 5) {
+      return error(422, 'Điểm đánh giá phải là số nguyên từ 1 đến 5.');
+    }
+    if (!db.products.some((product) => product.id === productId)) {
+      return error(404, 'Không tìm thấy sản phẩm.');
+    }
+    const hasDeliveredPurchase = db.orders.some((order) =>
+      order.userId === auth.userId &&
+      order.status === 'delivered' &&
+      Array.isArray(order.items) &&
+      order.items.some((item) => item.id === productId)
+    );
+    if (!hasDeliveredPurchase) {
+      return error(403, 'Bạn cần có đơn hàng đã giao sản phẩm này mới có thể đánh giá.');
+    }
+    const user = db.users.find((entry) => entry.id === auth.userId);
     const newReview = {
       id: `rev-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      productId: body.productId,
-      author: String(body.author || '').trim() || 'Khách hàng',
-      rating: Number(body.rating) || 5,
-      comment: String(body.comment).trim(),
+      productId,
+      author: user?.name?.trim() || 'Khách hàng',
+      rating: body.rating,
+      comment,
+      verifiedPurchase: true,
       date: new Date().toLocaleDateString('vi-VN'),
       createdAt: new Date().toISOString(),
     };
