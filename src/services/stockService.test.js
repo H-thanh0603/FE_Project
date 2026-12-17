@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getSizeStock } from './stockService.js';
+import {
+  getRestockSubscriptions,
+  getSizeStock,
+  isSubscribedRestock,
+  subscribeRestock,
+} from './stockService.js';
 import { STORAGE_KEYS } from '../utils/constants.js';
 
 function createMemoryStorage() {
@@ -33,4 +38,20 @@ test('đọc stock override cũ để migrate tồn kho sang mock DB', () => {
   );
 
   assert.equal(getSizeStock({ id: 'shoe-test', sizes: [40] }, 40), 2);
+});
+
+test('đăng ký báo có hàng được tách theo email người nhận', () => {
+  globalThis.localStorage = createMemoryStorage();
+  subscribeRestock({ productId: 'shoe-test', size: 40, email: 'alice@example.com' });
+
+  assert.equal(isSubscribedRestock('shoe-test', 40, 'ALICE@example.com'), true);
+  assert.equal(isSubscribedRestock('shoe-test', 40, 'bob@example.com'), false);
+  assert.equal(getRestockSubscriptions('alice@example.com').length, 1);
+  assert.deepEqual(getRestockSubscriptions(), []);
+  assert.equal(globalThis.localStorage.getItem(STORAGE_KEYS.RESTOCK_SUBSCRIPTIONS), null);
+
+  subscribeRestock({ productId: 'shoe-test', size: 40, email: 'bob@example.com' });
+  assert.equal(isSubscribedRestock('shoe-test', 40, 'bob@example.com'), true);
+  assert.equal(getRestockSubscriptions('alice@example.com').length, 1);
+  assert.equal(getRestockSubscriptions('bob@example.com').length, 1);
 });

@@ -72,6 +72,11 @@ export default function ProductDetail() {
     }
   }, [product]);
 
+  useEffect(() => {
+    setRestockEmail(user?.email ?? '');
+    setSubscribedSizes({});
+  }, [user?.id, user?.email]);
+
   useEffect(() => () => {
     if (justAddedTimerRef.current) clearTimeout(justAddedTimerRef.current);
   }, []);
@@ -157,9 +162,10 @@ export default function ProductDetail() {
   const isOutOfStock = currentStock <= 0;
   const isLowStock = currentStock > 0 && currentStock <= 2;
   const maxOrderQty = Math.max(1, Math.min(10, currentStock));
-  const restockKey = `${product.id}:${size}`;
+  const restockKey = `${restockEmail.trim().toLowerCase()}:${product.id}:${size}`;
   const isRestockRegistered =
-    Boolean(subscribedSizes[restockKey]) || isSubscribedRestock(product.id, size);
+    Boolean(subscribedSizes[restockKey]) ||
+    isSubscribedRestock(product.id, size, restockEmail);
 
   const handleSizeChange = (nextSize) => {
     setSize(nextSize);

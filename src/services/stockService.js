@@ -74,20 +74,46 @@ export function getProductStockMap(product) {
   return map;
 }
 
-export function getRestockSubscriptions() {
-  return readJson(STORAGE_KEYS.RESTOCK_SUBSCRIPTIONS, []);
+function normalizeEmail(email) {
+  return typeof email === 'string' ? email.trim().toLowerCase() : '';
 }
 
-export function isSubscribedRestock(productId, size) {
-  return getRestockSubscriptions().some(
-    (entry) => entry.productId === productId && entry.size === size,
+function getRestockStorageKey(email) {
+  return `${STORAGE_KEYS.RESTOCK_SUBSCRIPTIONS}:${encodeURIComponent(email)}`;
+}
+
+export function getRestockSubscriptions(email) {
+  const normalizedEmail = normalizeEmail(email);
+  if (!normalizedEmail) return [];
+  const stored = readJson(getRestockStorageKey(normalizedEmail), null);
+  if (Array.isArray(stored)) return stored;
+
+  const legacy = readJson(STORAGE_KEYS.RESTOCK_SUBSCRIPTIONS, []);
+  return Array.isArray(legacy)
+    ? legacy.filter((entry) => normalizeEmail(entry.email) === normalizedEmail)
+    : [];
+}
+
+export function isSubscribedRestock(productId, size, email) {
+  const normalizedEmail = normalizeEmail(email);
+  if (!normalizedEmail) return false;
+  return getRestockSubscriptions(normalizedEmail).some(
+    (entry) =>
+      entry.productId === productId &&
+      entry.size === size &&
+      normalizeEmail(entry.email) === normalizedEmail,
   );
 }
 
 export function subscribeRestock({ productId, size, email }) {
-  const list = getRestockSubscriptions();
+  const normalizedEmail = normalizeEmail(email);
+  if (!normalizedEmail) return { ok: false, error: 'Email không hợp lệ.' };
+  const list = getRestockSubscriptions(normalizedEmail);
   const exists = list.some(
-    (entry) => entry.productId === productId && entry.size === size,
+    (entry) =>
+      entry.productId === productId &&
+      entry.size === size &&
+      normalizeEmail(entry.email) === normalizedEmail,
   );
   if (exists) {
     return { ok: true, alreadySubscribed: true };
@@ -96,11 +122,11 @@ export function subscribeRestock({ productId, size, email }) {
     {
       productId,
       size,
-      email: email.trim(),
+      email: normalizedEmail,
       createdAt: new Date().toISOString(),
     },
     ...list,
   ];
-  writeJson(STORAGE_KEYS.RESTOCK_SUBSCRIPTIONS, next);
+  writeJson(getRestockStorageKey(normalizedEmail), next);
   return { ok: true, alreadySubscribed: false };
 }

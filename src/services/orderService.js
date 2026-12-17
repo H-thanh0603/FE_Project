@@ -33,7 +33,7 @@ function writeAllOrders(orders) {
 
 export function getOrders(ownerId = null) {
   const all = readAllOrders();
-  if (!ownerId) return all;
+  if (!ownerId) return [];
   return all.filter((order) => order.userId === ownerId);
 }
 
@@ -42,9 +42,10 @@ export function getOrderById(orderId, ownerId = null) {
 }
 
 function replaceOrder(orderId, update, ownerId = null) {
+  if (!ownerId) return { ok: false, error: 'Cần xác định tài khoản để thao tác đơn hàng.' };
   const orders = readAllOrders();
   const index = orders.findIndex(
-    (order) => order.id === orderId && (!ownerId || order.userId === ownerId),
+    (order) => order.id === orderId && order.userId === ownerId,
   );
   if (index < 0) return { ok: false, error: 'Không tìm thấy đơn hàng.' };
 
@@ -82,10 +83,11 @@ export function cancelOrder(orderId, ownerId = null) {
 let orderSeq = 0;
 
 export function saveOrder(order, ownerId = null) {
+  if (!ownerId) throw new Error('Cần xác định tài khoản để lưu đơn hàng.');
   orderSeq += 1;
   const newOrder = {
     ...order,
-    ...(ownerId ? { userId: ownerId } : {}),
+    userId: ownerId,
     id: `order-${Date.now()}-${orderSeq}`,
     createdAt: new Date().toISOString(),
   };
