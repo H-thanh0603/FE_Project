@@ -8,12 +8,6 @@ export const ORDER_STATUS = {
   CANCELLED: 'cancelled',
 };
 
-const NEXT_ORDER_STATUS = {
-  [ORDER_STATUS.PENDING]: ORDER_STATUS.CONFIRMED,
-  [ORDER_STATUS.CONFIRMED]: ORDER_STATUS.SHIPPING,
-  [ORDER_STATUS.SHIPPING]: ORDER_STATUS.DELIVERED,
-};
-
 /**
  * Lưu và đọc lịch sử đơn hàng trong LocalStorage (mô phỏng backend).
  * ⚠️ Đặt hàng chỉ mang tính mô phỏng — không có thanh toán hay lưu trữ thật.
@@ -57,13 +51,7 @@ function replaceOrder(orderId, update, ownerId = null) {
 }
 
 export function canCancelOrder(order) {
-  return [ORDER_STATUS.PENDING, ORDER_STATUS.CONFIRMED].includes(
-    order.status ?? ORDER_STATUS.PENDING,
-  );
-}
-
-export function getNextOrderStatus(order) {
-  return NEXT_ORDER_STATUS[order.status ?? ORDER_STATUS.PENDING] ?? null;
+  return (order.status ?? ORDER_STATUS.PENDING) === ORDER_STATUS.PENDING;
 }
 
 export function cancelOrder(orderId, ownerId = null) {
@@ -75,22 +63,6 @@ export function cancelOrder(orderId, ownerId = null) {
         ...order,
         status: ORDER_STATUS.CANCELLED,
         cancelledAt: new Date().toISOString(),
-      };
-    },
-    ownerId,
-  );
-}
-
-export function advanceOrderStatus(orderId, ownerId = null) {
-  return replaceOrder(
-    orderId,
-    (order) => {
-      const nextStatus = getNextOrderStatus(order);
-      if (!nextStatus) return null;
-      return {
-        ...order,
-        status: nextStatus,
-        statusUpdatedAt: new Date().toISOString(),
       };
     },
     ownerId,

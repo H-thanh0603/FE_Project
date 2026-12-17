@@ -26,7 +26,7 @@ const PAYMENT_METHODS = [
   {
     id: 'bank-transfer',
     name: 'Chuyển khoản ngân hàng',
-    description: 'Chuyển khoản trực tiếp qua tài khoản ngân hàng (mô phỏng).',
+    description: 'Chuyển khoản trực tiếp qua tài khoản ngân hàng.',
   },
 ];
 const CHECKOUT_STEPS = [
@@ -69,6 +69,7 @@ export default function Checkout() {
   const [step, setStep] = useState('details');
   const [shippingId, setShippingId] = useState('standard');
   const [paymentId, setPaymentId] = useState('cod');
+  const [simulatedPaymentResult, setSimulatedPaymentResult] = useState('success');
   const [error, setError] = useState('');
   const [placedOrder, setPlacedOrder] = useState(null);
   const [createReservation] = useCreateInventoryReservationMutation();
@@ -188,11 +189,15 @@ export default function Checkout() {
         idempotencyKey: reservationKeyRef.current,
       }).unwrap();
       const newOrder = await createOrder({
-        userId: ownerId,
         reservationId: reservation.reservationId,
         shippingId,
         customer: { ...form },
-        payment: { id: paymentMethod.id },
+        payment: {
+          id: paymentMethod.id,
+          ...(paymentMethod.id === 'bank-transfer'
+            ? { simulatedResult: simulatedPaymentResult }
+            : {}),
+        },
         idempotencyKey: orderKeyRef.current,
       }).unwrap();
       setError('');
@@ -214,10 +219,19 @@ export default function Checkout() {
         <div className="page page-narrow checkout-success">
           <div className="order-success">
             <span className="icon order-success-icon">check_circle</span>
-            <h1 className="section-title">Đặt Hàng Thành Công</h1>
+            <h1 className="section-title">
+              {placedOrder.payment?.status === 'failed'
+                ? 'Đơn Hàng Đã Tạo · Thanh Toán Thất Bại'
+                : 'Đặt Hàng Thành Công'}
+            </h1>
             <p>
               Mã đơn hàng của bạn: <strong>{placedOrder.id}</strong>
             </p>
+            {placedOrder.payment?.status === 'failed' && (
+              <p className="page-note">
+                Đơn hàng đã được tạo nhưng thanh toán chưa thành công.
+              </p>
+            )}
             <div className="order-success-actions">
               <Link to="/orders" className="btn btn--outline">Xem đơn hàng</Link>
               <Link to="/products" className="btn btn--dark">Tiếp tục mua sắm</Link>
@@ -270,7 +284,7 @@ export default function Checkout() {
     <div className="container">
       <div className="page checkout-page">
         <div>
-          <div className="eyebrow">Đặt hàng mô phỏng</div>
+          <div className="eyebrow">Đặt hàng</div>
           <h1 className="section-title">Thanh Toán</h1>
         </div>
 
@@ -444,6 +458,34 @@ export default function Checkout() {
                     ))}
                   </fieldset>
 
+                  {paymentId === 'bank-transfer' && (
+                    <fieldset className="checkout-choice-group">
+                      <legend>Kết quả thanh toán online</legend>
+                      <label htmlFor="simulated-payment-success" className="checkout-choice">
+                        <input
+                          id="simulated-payment-success"
+                          type="radio"
+                          name="simulated-payment-result"
+                          value="success"
+                          checked={simulatedPaymentResult === 'success'}
+                          onChange={() => setSimulatedPaymentResult('success')}
+                        />
+                        <span className="checkout-choice-copy">Thành công</span>
+                      </label>
+                      <label htmlFor="simulated-payment-failed" className="checkout-choice">
+                        <input
+                          id="simulated-payment-failed"
+                          type="radio"
+                          name="simulated-payment-result"
+                          value="failed"
+                          checked={simulatedPaymentResult === 'failed'}
+                          onChange={() => setSimulatedPaymentResult('failed')}
+                        />
+                        <span className="checkout-choice-copy">Thất bại</span>
+                      </label>
+                    </fieldset>
+                  )}
+
                   <div className="checkout-actions">
                     <button
                       type="button"
@@ -464,7 +506,7 @@ export default function Checkout() {
               <section className="checkout-section">
                 <div>
                   <h2 className="checkout-section-title">Xác Nhận Đơn Hàng</h2>
-                  <p className="page-note">Kiểm tra lại thông tin trước khi đặt đơn mô phỏng.</p>
+                  <p className="page-note">Kiểm tra lại thông tin trước khi đặt hàng.</p>
                 </div>
 
                 <div className="checkout-review">
@@ -503,7 +545,9 @@ export default function Checkout() {
                     </p>
                     <p>Thanh toán: {paymentMethod.name}</p>
                     {paymentMethod.description && <p>{paymentMethod.description}</p>}
-                    <p className="checkout-simulation-note">Phương thức thanh toán chỉ được mô phỏng.</p>
+                    {paymentId === 'bank-transfer' && (
+                      <p>Kết quả thanh toán: {simulatedPaymentResult === 'success' ? 'Thành công' : 'Thất bại'}</p>
+                    )}
                   </div>
                 </div>
               </section>
@@ -599,7 +643,7 @@ export default function Checkout() {
                 ? 'Đang giữ hàng và tạo đơn...'
                 : isQuoteLoading || !checkoutQuote
                   ? 'Đang xác minh giá và tồn kho...'
-                  : 'Đặt hàng mô phỏng'}
+                  : 'Đặt hàng'}
             </button>
           </div>
         )}

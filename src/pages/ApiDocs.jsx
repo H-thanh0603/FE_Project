@@ -228,15 +228,22 @@ const API_EXAMPLES = [
   {
     label: 'Đơn hàng · Chi tiết',
     method: 'GET',
-    path: '/api/orders/replace-with-order-id?userId=replace-with-user-id',
+    path: '/api/orders/replace-with-order-id',
     auth: true,
   },
   {
-    label: 'Đơn hàng · Cập nhật trạng thái',
+    label: 'Đơn hàng · Hủy đơn đang chờ',
     method: 'PATCH',
     path: '/api/orders/replace-with-order-id/status',
     auth: true,
-    body: { status: 'confirmed' },
+    body: { status: 'cancelled' },
+  },
+  {
+    label: 'Đơn hàng · Yêu cầu trả hàng',
+    method: 'POST',
+    path: '/api/orders/replace-with-order-id/return-request',
+    auth: true,
+    body: { reason: 'Sản phẩm không đúng kích cỡ.' },
   },
   { label: 'Đánh giá · Danh sách', method: 'GET', path: '/api/reviews' },
   {

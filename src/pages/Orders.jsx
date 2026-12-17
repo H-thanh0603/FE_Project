@@ -7,7 +7,6 @@ import Loading from '../components/common/Loading/Loading';
 import {
   ORDER_STATUS,
   canCancelOrder,
-  getNextOrderStatus,
 } from '../services/orderService';
 import {
   useGetOrdersQuery,
@@ -50,7 +49,7 @@ export default function Orders() {
     isLoading,
     isError,
     refetch,
-  } = useGetOrdersQuery(ownerId, { skip: !ownerId });
+  } = useGetOrdersQuery(undefined, { skip: !ownerId });
   const [updateOrderStatus, { isLoading: isUpdating }] = useUpdateOrderStatusMutation();
   const [confirmCancelId, setConfirmCancelId] = useState(null);
   const [actionMessage, setActionMessage] = useState('');
@@ -101,37 +100,16 @@ export default function Orders() {
       await updateOrderStatus({
         id: order.id,
         status: ORDER_STATUS.CANCELLED,
-        userId: ownerId,
       }).unwrap();
       setConfirmCancelId(null);
-      setActionMessage(`Đã hủy đơn ${order.id}; API đã hoàn lại tồn kho.`);
+      setActionMessage('Đơn hàng đã được hủy');
       pushNotification({
         title: 'Đơn hàng đã hủy',
-        message: `Đơn ${order.id} đã được hủy (mô phỏng).`,
+        message: `Đơn ${order.id} đã được hủy.`,
         link: `/orders/${encodeURIComponent(order.id)}`,
       });
     } catch (err) {
       setActionMessage(err?.data?.error || 'Không thể hủy đơn hàng lúc này.');
-    }
-  };
-
-  const handleAdvanceStatus = async (order) => {
-    const nextStatus = getNextOrderStatus(order);
-    if (!nextStatus) return;
-    try {
-      const updated = await updateOrderStatus({
-        id: order.id,
-        status: nextStatus,
-        userId: ownerId,
-      }).unwrap();
-      setActionMessage(`Trạng thái đơn ${order.id} đã được cập nhật (mô phỏng).`);
-      pushNotification({
-        title: 'Cập nhật đơn hàng',
-        message: `Đơn ${order.id} chuyển sang "${getStatusLabel(updated.status)}".`,
-        link: `/orders/${encodeURIComponent(order.id)}`,
-      });
-    } catch (err) {
-      setActionMessage(err?.data?.error || 'Không thể cập nhật trạng thái đơn hàng.');
     }
   };
 
@@ -258,14 +236,14 @@ export default function Orders() {
                       </p>
                     )}
                     {order.payment && (
-                      <p>Thanh toán: {order.payment.name} (mô phỏng)</p>
+                      <p>Thanh toán: {order.payment.name}</p>
                     )}
                     <div className="order-card-foot">
                       <span>{order.items.length} sản phẩm</span>
                       <span className="order-card-total">{formatPrice(order.total)}</span>
                     </div>
                     <p className="order-card-status">
-                      Trạng thái: {getStatusLabel(getOrderStatusKey(order))} (mô phỏng)
+                      Trạng thái: {getStatusLabel(getOrderStatusKey(order))}
                     </p>
                     <Link to={`/orders/${encodeURIComponent(order.id)}`} className="order-detail-link">
                       Xem chi tiết đơn hàng
@@ -279,16 +257,6 @@ export default function Orders() {
                       >
                         Mua lại
                       </button>
-                      {getNextOrderStatus(order) && (
-                        <button
-                          type="button"
-                          className="btn btn--outline"
-                          disabled={isUpdating}
-                          onClick={() => handleAdvanceStatus(order)}
-                        >
-                          Cập nhật: {getStatusLabel(getNextOrderStatus(order))}
-                        </button>
-                      )}
                       {canCancelOrder(order) && (
                         confirmCancelId === order.id ? (
                           <span className="order-cancel-confirm">

@@ -52,6 +52,7 @@ test('gọi GET, POST, PATCH đơn hàng qua Fetch và tự động làm mới c
   const store = makeStore(t);
   const sub = store.dispatch(ordersApi.endpoints.getOrders.initiate('user-1'));
   assert.deepEqual(await sub.unwrap(), []);
+  assert.deepEqual(calls[0], ['GET', '/api/orders']);
 
   const created = await store.dispatch(ordersApi.endpoints.createOrder.initiate({
     userId: 'user-1',
@@ -69,7 +70,6 @@ test('gọi GET, POST, PATCH đơn hàng qua Fetch và tự động làm mới c
   const updated = await store.dispatch(ordersApi.endpoints.updateOrderStatus.initiate({
     id: 'order-1',
     status: 'confirmed',
-    userId: 'user-1',
   })).unwrap();
   assert.equal(updated.status, 'confirmed');
 

@@ -1688,10 +1688,9 @@ async function router(method, path, params, body, headers, db) {
   /* ─── ORDERS ───────────────────────────────────────────────────── */
 
   if (path === '/api/orders' && method === 'GET') {
-    const ownerId = params.userId || headers?.['x-user-id'] || null;
-    const list = ownerId
-      ? db.orders.filter((o) => o.userId === ownerId)
-      : db.orders;
+    const auth = getAuthenticatedOwner();
+    if (auth.response) return auth.response;
+    const list = db.orders.filter((order) => order.userId === auth.userId);
     return json(200, clone(list));
   }
 
@@ -1728,6 +1727,13 @@ async function router(method, path, params, body, headers, db) {
     };
     const paymentName = paymentMethods[body?.payment?.id];
     if (!paymentName) return error(422, 'Phương thức thanh toán không hợp lệ.');
+    if (
+      body.payment.id === 'bank-transfer' &&
+      body.payment.simulatedResult !== undefined &&
+      !['success', 'failed'].includes(body.payment.simulatedResult)
+    ) {
+      return error(422, 'Kết quả thanh toán mô phỏng không hợp lệ.');
+    }
     if (typeof body?.reservationId !== 'string' || !body.reservationId) {
       return error(422, 'Thiếu mã giữ hàng cho checkout.');
     }
@@ -1743,6 +1749,7 @@ async function router(method, path, params, body, headers, db) {
         address: customer.address.trim(),
       },
       paymentId: body.payment.id,
+      simulatedPaymentResult: body.payment.simulatedResult ?? null,
     });
     const previousRequest = db.orderIdempotency[idempotencyRecordKey];
     if (previousRequest) {
@@ -1787,7 +1794,14 @@ async function router(method, path, params, body, headers, db) {
       subtotal: quote.subtotal,
       discount: clone(quote.discount),
       shipping: clone(quote.shipping),
-      payment: { id: body.payment.id, name: paymentName, simulated: true },
+      payment: {
+        id: body.payment.id,
+        name: paymentName,
+        simulated: true,
+        status: body.payment.id === 'cod'
+          ? 'due_on_delivery'
+          : body.payment.simulatedResult === 'failed' ? 'failed' : 'paid',
+      },
       total: quote.total,
       reservationId: reservation.id,
       createdAt: now,
@@ -1816,9 +1830,10 @@ async function router(method, path, params, body, headers, db) {
 
   const orderMatch = path.match(/^\/api\/orders\/([^/]+)$/);
   if (orderMatch && method === 'GET') {
-    const ownerId = params.userId || headers?.['x-user-id'] || null;
+    const auth = getAuthenticatedOwner();
+    if (auth.response) return auth.response;
     const order = db.orders.find(
-      (o) => o.id === orderMatch[1] && (!ownerId || o.userId === ownerId),
+      (o) => o.id === orderMatch[1] && o.userId === auth.userId,
     );
     if (!order) return error(404, 'Không tìm thấy đơn hàng.');
     return json(200, clone(order));
@@ -1826,49 +1841,63 @@ async function router(method, path, params, body, headers, db) {
 
   const orderStatusMatch = path.match(/^\/api\/orders\/([^/]+)\/status$/);
   if (orderStatusMatch && method === 'PATCH') {
-    const { userId, response: authError } = getAuthenticatedOwner();
-    if (authError) return authError;
-    if (body?.userId && body.userId !== userId) {
-      return error(403, 'Không thể cập nhật đơn hàng của tài khoản khác.');
-    }
+    const auth = getAuthenticatedOwner();
+    if (auth.response) return auth.response;
+    const { userId } = auth;
     const order = db.orders.find(
       (o) => o.id === orderStatusMatch[1] && o.userId === userId,
     );
     if (!order) return error(404, 'Không tìm thấy đơn hàng.');
     const nextStatus = body?.status;
     const currentStatus = order.status ?? 'pending';
-    const allowedNext = {
-      pending: ['confirmed', 'cancelled'],
-      confirmed: ['shipping', 'cancelled'],
-      shipping: ['delivered'],
-      delivered: [],
-      cancelled: [],
-    };
-    if (!nextStatus || !(allowedNext[currentStatus] || []).includes(nextStatus)) {
+    if (nextStatus !== 'cancelled' || currentStatus !== 'pending') {
       return error(422, 'Trạng thái hiện tại không cho phép thao tác này.');
     }
     order.status = nextStatus;
-    if (nextStatus === 'cancelled') {
-      order.cancelledAt = new Date().toISOString();
-      const reservation = db.reservations.find((entry) => entry.id === order.reservationId);
-      if (reservation?.status === 'consumed') {
-        for (const item of reservation.items) {
-          const key = inventoryKey(item.id, item.size);
-          db.inventory[key] = (db.inventory[key] ?? 0) + item.quantity;
-        }
-        reservation.status = 'released';
-        reservation.releasedAt = order.cancelledAt;
-      } else if (!order.reservationId) {
-        for (const item of order.items || []) {
-          const key = inventoryKey(item.id, item.size);
-          db.inventory[key] = (db.inventory[key] ?? 0) + item.quantity;
-        }
+    order.cancelledAt = new Date().toISOString();
+    const reservation = db.reservations.find((entry) => entry.id === order.reservationId);
+    if (reservation?.status === 'consumed') {
+      for (const item of reservation.items) {
+        const key = inventoryKey(item.id, item.size);
+        db.inventory[key] = (db.inventory[key] ?? 0) + item.quantity;
       }
-    } else {
-      order.statusUpdatedAt = new Date().toISOString();
+      reservation.status = 'released';
+      reservation.releasedAt = order.cancelledAt;
+    } else if (!order.reservationId) {
+      for (const item of order.items || []) {
+        const key = inventoryKey(item.id, item.size);
+        db.inventory[key] = (db.inventory[key] ?? 0) + item.quantity;
+      }
     }
     saveDb(db);
     return json(200, clone(order));
+  }
+
+  const returnRequestMatch = path.match(/^\/api\/orders\/([^/]+)\/return-request$/);
+  if (returnRequestMatch && method === 'POST') {
+    const auth = getAuthenticatedOwner();
+    if (auth.response) return auth.response;
+    const order = db.orders.find(
+      (entry) => entry.id === returnRequestMatch[1] && entry.userId === auth.userId,
+    );
+    if (!order) return error(404, 'Không tìm thấy đơn hàng.');
+    if (order.status !== 'delivered') {
+      return error(422, 'Chỉ có thể gửi yêu cầu trả hàng sau khi đơn đã giao.');
+    }
+    if (order.returnRequest) {
+      return error(409, 'Đơn hàng đã có yêu cầu trả hàng.');
+    }
+    const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
+    if (!reason || reason.length > 500) {
+      return error(422, 'Lý do trả hàng là bắt buộc và tối đa 500 ký tự.');
+    }
+    order.returnRequest = {
+      status: 'pending_review',
+      reason,
+      requestedAt: new Date().toISOString(),
+    };
+    saveDb(db);
+    return json(201, clone(order));
   }
 
   /* ─── REVIEWS ─────────────────────────────────────────────────── */

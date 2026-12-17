@@ -7,10 +7,10 @@ import Loading from '../components/common/Loading/Loading';
 import {
   ORDER_STATUS,
   canCancelOrder,
-  getNextOrderStatus,
 } from '../services/orderService';
 import {
   useGetOrderByIdQuery,
+  useRequestOrderReturnMutation,
   useUpdateOrderStatusMutation,
 } from '../services/ordersApi';
 import useDocumentTitle from '../hooks/useDocumentTitle';
@@ -22,14 +22,6 @@ const ORDER_STATUSES = {
   shipping: { label: 'Đang giao hàng', icon: 'local_shipping' },
   delivered: { label: 'Đã giao hàng', icon: 'check_circle' },
   cancelled: { label: 'Đã hủy', icon: 'cancel' },
-};
-
-const ORDER_STATUS_LABELS = {
-  pending: 'Đã tiếp nhận',
-  confirmed: 'Đã xác nhận',
-  shipping: 'Đang giao hàng',
-  delivered: 'Đã giao hàng',
-  cancelled: 'Đã hủy',
 };
 
 function getOrderStatus(order) {
@@ -55,17 +47,20 @@ export default function OrderDetail() {
     isError,
     error,
     refetch,
-  } = useGetOrderByIdQuery({ id, userId: ownerId }, { skip: !id || !ownerId });
+  } = useGetOrderByIdQuery({ id }, { skip: !id || !ownerId });
   const [updateOrderStatus, { isLoading: isUpdating }] = useUpdateOrderStatusMutation();
+  const [requestOrderReturn, { isLoading: isRequestingReturn }] = useRequestOrderReturnMutation();
   useDocumentTitle(order ? `Đơn hàng ${order.id}` : 'Chi tiết đơn hàng');
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [actionMessage, setActionMessage] = useState('');
+  const [returnReason, setReturnReason] = useState('');
   const { addItem } = useCart();
   const { pushNotification } = useNotifications();
 
   useEffect(() => {
     setConfirmCancel(false);
     setActionMessage('');
+    setReturnReason('');
   }, [id, ownerId]);
 
   const handleCancel = async () => {
@@ -73,13 +68,12 @@ export default function OrderDetail() {
       await updateOrderStatus({
         id,
         status: ORDER_STATUS.CANCELLED,
-        userId: ownerId,
       }).unwrap();
       setConfirmCancel(false);
-      setActionMessage('Đơn hàng đã được hủy và tồn kho đã được API hoàn lại.');
+      setActionMessage('Đơn hàng đã được hủy');
       pushNotification({
         title: 'Đơn hàng đã hủy',
-        message: `Đơn ${id} đã được hủy (mô phỏng).`,
+        message: `Đơn ${id} đã được hủy.`,
         link: `/orders/${encodeURIComponent(id)}`,
       });
     } catch (err) {
@@ -87,23 +81,17 @@ export default function OrderDetail() {
     }
   };
 
-  const handleAdvanceStatus = async () => {
-    const nextStatus = getNextOrderStatus(order);
-    if (!nextStatus) return;
+  const handleReturnRequest = async (event) => {
+    event.preventDefault();
     try {
-      const updated = await updateOrderStatus({
+      await requestOrderReturn({
         id,
-        status: nextStatus,
-        userId: ownerId,
+        reason: returnReason,
       }).unwrap();
-      setActionMessage('Trạng thái đơn hàng đã được cập nhật (mô phỏng).');
-      pushNotification({
-        title: 'Cập nhật đơn hàng',
-        message: `Đơn ${id} chuyển sang "${ORDER_STATUS_LABELS[updated.status] ?? 'trạng thái mới'}".`,
-        link: `/orders/${encodeURIComponent(id)}`,
-      });
+      setReturnReason('');
+      setActionMessage('Đã gửi yêu cầu trả hàng. Yêu cầu đang chờ duyệt.');
     } catch (err) {
-      setActionMessage(err?.data?.error || 'Không thể cập nhật trạng thái đơn hàng.');
+      setActionMessage(err?.data?.error || 'Không thể gửi yêu cầu trả hàng.');
     }
   };
 
@@ -192,7 +180,6 @@ export default function OrderDetail() {
           <div className="order-status-badge">
             <span className="icon">{status.icon}</span>
             {status.label}
-            <span className="order-status-demo">Mô phỏng</span>
           </div>
         </header>
 
@@ -231,7 +218,15 @@ export default function OrderDetail() {
                 </p>
               )}
               {order.payment && (
-                <p><span>Thanh toán</span><strong>{order.payment.name}</strong></p>
+                <p>
+                  <span>Thanh toán</span>
+                  <strong>
+                    {order.payment.name}
+                    {order.payment.status === 'paid' && ' — Đã thanh toán'}
+                    {order.payment.status === 'failed' && ' — Thanh toán thất bại'}
+                    {order.payment.status === 'due_on_delivery' && ' — Thanh toán khi nhận hàng'}
+                  </strong>
+                </p>
               )}
               <p className="order-detail-grand-total">
                 <span>Tổng cộng</span><strong>{formatPrice(order.total)}</strong>
@@ -256,6 +251,37 @@ export default function OrderDetail() {
                 {status.label}. Trạng thái chỉ để minh họa giao diện, không phản ánh vận chuyển thực tế.
               </p>
             </section>
+            {order.status === ORDER_STATUS.DELIVERED && (
+              <section className="order-detail-panel">
+                <h2 className="order-detail-panel-title">Trả Hàng</h2>
+                {order.returnRequest ? (
+                  <p className="page-note">
+                    Yêu cầu đang chờ duyệt. Lý do: {order.returnRequest.reason}
+                  </p>
+                ) : (
+                  <form className="order-return-form" onSubmit={handleReturnRequest}>
+                    <label htmlFor="return-reason">Lý do trả hàng</label>
+                    <textarea
+                      id="return-reason"
+                      className="input"
+                      rows={3}
+                      maxLength={500}
+                      required
+                      value={returnReason}
+                      onChange={(event) => setReturnReason(event.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="btn btn--outline"
+                      disabled={isRequestingReturn}
+                    >
+                      {isRequestingReturn ? 'Đang gửi...' : 'Gửi yêu cầu trả hàng'}
+                    </button>
+                    <p className="page-note">Yêu cầu chỉ được ghi nhận; chưa có duyệt hoặc hoàn tiền thật.</p>
+                  </form>
+                )}
+              </section>
+            )}
           </div>
         </div>
 
@@ -264,16 +290,6 @@ export default function OrderDetail() {
           <button type="button" className="btn btn--outline" onClick={handleReorder}>
             Mua lại
           </button>
-          {getNextOrderStatus(order) && (
-            <button
-              type="button"
-              className="btn btn--outline"
-              disabled={isUpdating}
-              onClick={handleAdvanceStatus}
-            >
-              Cập nhật: {ORDER_STATUS_LABELS[getNextOrderStatus(order)]}
-            </button>
-          )}
           {canCancelOrder(order) && (
             confirmCancel ? (
               <span className="order-cancel-confirm">

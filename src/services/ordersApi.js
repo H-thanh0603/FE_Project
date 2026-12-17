@@ -3,9 +3,7 @@ import { catalogApi } from './productService.js';
 export const ordersApi = catalogApi.injectEndpoints({
   endpoints: (builder) => ({
     getOrders: builder.query({
-      query: (userId) => (
-        userId ? `orders?userId=${encodeURIComponent(userId)}` : 'orders'
-      ),
+      query: () => 'orders',
       providesTags: (result) => (
         Array.isArray(result)
           ? [
@@ -16,11 +14,7 @@ export const ordersApi = catalogApi.injectEndpoints({
       ),
     }),
     getOrderById: builder.query({
-      query: ({ id, userId }) => (
-        userId
-          ? `orders/${encodeURIComponent(id)}?userId=${encodeURIComponent(userId)}`
-          : `orders/${encodeURIComponent(id)}`
-      ),
+      query: ({ id }) => `orders/${encodeURIComponent(id)}`,
       providesTags: (_result, _error, { id }) => [{ type: 'Order', id }],
     }),
     createOrder: builder.mutation({
@@ -30,27 +24,38 @@ export const ordersApi = catalogApi.injectEndpoints({
         ...(idempotencyKey ? { headers: { 'Idempotency-Key': idempotencyKey } } : {}),
         body,
       }),
-      invalidatesTags: (result, _error, { userId }) => (
+      invalidatesTags: (result) => (
         result
           ? [
               { type: 'Order', id: 'LIST' },
               { type: 'Coupon', id: 'LIST' },
               'Products',
-              ...(userId ? [{ type: 'Cart', id: userId }] : [{ type: 'Cart' }]),
+              'Cart',
             ]
           : []
       ),
     }),
     updateOrderStatus: builder.mutation({
-      query: ({ id, status, userId }) => ({
+      query: ({ id, status }) => ({
         url: `orders/${encodeURIComponent(id)}/status`,
         method: 'PATCH',
-        body: { status, ...(userId ? { userId } : {}) },
+        body: { status },
       }),
       invalidatesTags: (_result, _error, { id }) => [
         { type: 'Order', id },
         { type: 'Order', id: 'LIST' },
         'Products',
+      ],
+    }),
+    requestOrderReturn: builder.mutation({
+      query: ({ id, reason }) => ({
+        url: `orders/${encodeURIComponent(id)}/return-request`,
+        method: 'POST',
+        body: { reason },
+      }),
+      invalidatesTags: (_result, _error, { id }) => [
+        { type: 'Order', id },
+        { type: 'Order', id: 'LIST' },
       ],
     }),
   }),
@@ -61,4 +66,5 @@ export const {
   useGetOrderByIdQuery,
   useCreateOrderMutation,
   useUpdateOrderStatusMutation,
+  useRequestOrderReturnMutation,
 } = ordersApi;

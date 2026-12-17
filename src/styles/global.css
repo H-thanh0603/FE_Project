@@ -919,12 +919,6 @@ h1, h2, h3, h4 {
   color: var(--color-primary);
 }
 
-.order-status-demo {
-  color: var(--color-muted);
-  font-size: 0.72rem;
-  font-weight: 400;
-}
-
 .order-detail-grid {
   display: grid;
   grid-template-columns: minmax(0, 1.5fr) minmax(260px, 0.8fr);
@@ -2019,11 +2013,6 @@ h1, h2, h3, h4 {
   color: var(--color-muted);
   font-size: 0.78rem;
   font-weight: 400;
-}
-
-.checkout-simulation-note {
-  color: var(--color-muted);
-  font-size: 0.78rem;
 }
 
 .checkout-actions {

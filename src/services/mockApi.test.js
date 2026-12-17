@@ -379,7 +379,7 @@ test('checkout quote, reservation expiry, stock contention, cancellation restock
         email: 'second-buyer@example.com',
         address: '2 Mock Street',
       },
-      payment: { id: 'cod' },
+      payment: { id: 'bank-transfer', simulatedResult: 'failed' },
       items: [{ id: productId, size: 40, quantity: 99, price: 1 }],
       subtotal: 1,
       total: 1,
@@ -392,6 +392,7 @@ test('checkout quote, reservation expiry, stock contention, cancellation restock
     });
     const createdOrder = await createOrder();
     assert.equal(createdOrder.status, 201);
+    assert.equal(createdOrder.data.payment.status, 'failed');
     assert.equal(createdOrder.data.items[0].quantity, 1);
     assert.equal(createdOrder.data.items[0].price, secondQuote.data.items[0].price);
     assert.equal(createdOrder.data.total, refreshedSecondQuote.data.total);
@@ -1547,6 +1548,144 @@ test('fake API đổi mật khẩu yêu cầu phiên, xác minh mật khẩu hi�
 
     const accounts = JSON.parse(globalThis.localStorage.getItem('shoe_store_accounts'));
     assert.equal(await verifyPassword('anotherPass123', accounts[0].auth), true);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('orders require bearer ownership and customers cannot elevate status', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const registerAndLogin = async (email) => {
+      const registered = await request({
+        method: 'POST',
+        url: '/api/auth/register',
+        body: { name: email, email, password: 'password123' },
+      });
+      assert.equal(registered.status, 201);
+      const login = await request({
+        method: 'POST',
+        url: '/api/auth/login',
+        body: { email, password: 'password123' },
+      });
+      assert.equal(login.status, 200);
+      return {
+        userId: registered.data.id,
+        headers: { authorization: `Bearer ${login.data.token}` },
+      };
+    };
+    const firstUser = await registerAndLogin('first@example.com');
+    const secondUser = await registerAndLogin('second@example.com');
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    db.orders = [
+      { id: 'pending-order', userId: firstUser.userId, status: 'pending', items: [] },
+      { id: 'confirmed-order', userId: firstUser.userId, status: 'confirmed', items: [] },
+      { id: 'delivered-order', userId: firstUser.userId, status: 'delivered', items: [] },
+      { id: 'other-order', userId: secondUser.userId, status: 'pending', items: [] },
+    ];
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(db));
+
+    const unauthenticated = await request({
+      method: 'GET',
+      url: `/api/orders?userId=${firstUser.userId}`,
+    });
+    assert.equal(unauthenticated.status, 401);
+
+    const orders = await request({
+      method: 'GET',
+      url: `/api/orders?userId=${secondUser.userId}`,
+      headers: firstUser.headers,
+    });
+    assert.deepEqual(orders.data.map((order) => order.id), [
+      'pending-order',
+      'confirmed-order',
+      'delivered-order',
+    ]);
+
+    const crossAccountRead = await request({
+      method: 'GET',
+      url: `/api/orders/other-order?userId=${firstUser.userId}`,
+      headers: firstUser.headers,
+    });
+    assert.equal(crossAccountRead.status, 404);
+
+    const elevationAttempt = await request({
+      method: 'PATCH',
+      url: '/api/orders/pending-order/status',
+      headers: firstUser.headers,
+      body: { status: 'confirmed' },
+    });
+    assert.equal(elevationAttempt.status, 422);
+
+    const pendingCancel = await request({
+      method: 'PATCH',
+      url: '/api/orders/pending-order/status',
+      headers: firstUser.headers,
+      body: { status: 'cancelled' },
+    });
+    assert.equal(pendingCancel.status, 200);
+
+    const confirmedCancel = await request({
+      method: 'PATCH',
+      url: '/api/orders/confirmed-order/status',
+      headers: firstUser.headers,
+      body: { status: 'cancelled' },
+    });
+    assert.equal(confirmedCancel.status, 422);
+
+    const earlyReturn = await request({
+      method: 'POST',
+      url: '/api/orders/pending-order/return-request',
+      headers: firstUser.headers,
+      body: { reason: 'Wrong size' },
+    });
+    assert.equal(earlyReturn.status, 422);
+
+    const returnRequest = await request({
+      method: 'POST',
+      url: '/api/orders/delivered-order/return-request',
+      headers: firstUser.headers,
+      body: { reason: 'Wrong size' },
+    });
+    assert.equal(returnRequest.status, 201);
+    assert.equal(returnRequest.data.returnRequest.status, 'pending_review');
+
+    const duplicateReturn = await request({
+      method: 'POST',
+      url: '/api/orders/delivered-order/return-request',
+      headers: firstUser.headers,
+      body: { reason: 'Changed reason' },
+    });
+    assert.equal(duplicateReturn.status, 409);
+
+    const crossAccountReturn = await request({
+      method: 'POST',
+      url: '/api/orders/other-order/return-request',
+      headers: firstUser.headers,
+      body: { reason: 'Wrong size' },
+    });
+    assert.equal(crossAccountReturn.status, 404);
   } finally {
     await vite.close();
     if (previousLocalStorage) {
