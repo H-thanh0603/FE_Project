@@ -3,6 +3,7 @@ import { useCart } from '../../../context/CartContext';
 import { useCompare } from '../../../context/CompareContext';
 import { useToast } from '../../../context/ToastContext';
 import useCatalog from '../../../hooks/useCatalog';
+import { useGetReviewsQuery } from '../../../services/reviewsApi';
 import { getProductStockMap } from '../../../services/stockService';
 import formatPrice from '../../../utils/formatPrice';
 import homepage from '../../../data/homepage.json';
@@ -19,6 +20,24 @@ const TAG_LABELS = {
 function getCategoryName(categoryId) {
   return (
     homepage.categories.items.find((item) => item.category === categoryId)?.name ?? categoryId
+  );
+}
+
+function CompareRating({ productId }) {
+  const { data: reviews = [], isLoading, isError } = useGetReviewsQuery(productId);
+
+  if (isLoading) return <span>Đang tải...</span>;
+  if (isError) return <span>Không tải được</span>;
+  if (reviews.length === 0) return <span>Chưa có đánh giá (0)</span>;
+
+  const averageRating =
+    reviews.reduce((sum, review) => sum + Number(review.rating), 0) / reviews.length;
+
+  return (
+    <span className="compare-rating">
+      <span className="icon icon--fill">star</span>
+      {averageRating.toFixed(1)} ({reviews.length})
+    </span>
   );
 }
 
@@ -52,15 +71,7 @@ export default function CompareTable({ products }) {
     { label: 'Danh mục', render: (product) => getCategoryName(product.category) },
     {
       label: 'Đánh giá',
-      render: (product) =>
-        product.rating ? (
-          <span className="compare-rating">
-            <span className="icon icon--fill">star</span>
-            {product.rating} ({product.reviews})
-          </span>
-        ) : (
-          '—'
-        ),
+      render: (product) => <CompareRating productId={product.id} />,
     },
     { label: 'Kích cỡ', render: (product) => product.sizes.join(' · ') },
     {
@@ -108,6 +119,15 @@ export default function CompareTable({ products }) {
             {products.map((product) => (
               <th key={product.id} scope="col">
                 <div className="compare-head">
+                  <button
+                    type="button"
+                    className="compare-remove"
+                    aria-label={`Bỏ ${product.name} khỏi mục so sánh`}
+                    title={`Bỏ ${product.name} khỏi mục so sánh`}
+                    onClick={() => removeCompare(product.id)}
+                  >
+                    <span aria-hidden="true">×</span>
+                  </button>
                   <Link to={`/products/${product.id}`} className="compare-head-image">
                     {product.image ? (
                       <img src={product.image} alt={product.name} />
@@ -118,14 +138,6 @@ export default function CompareTable({ products }) {
                   <Link to={`/products/${product.id}`} className="compare-head-name">
                     {product.name}
                   </Link>
-                  <button
-                    type="button"
-                    className="compare-remove"
-                    onClick={() => removeCompare(product.id)}
-                  >
-                    <span className="icon">close</span>
-                    Bỏ chọn
-                  </button>
                 </div>
               </th>
             ))}

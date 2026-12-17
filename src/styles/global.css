@@ -1114,6 +1114,13 @@ h1, h2, h3, h4 {
   gap: var(--spacing-1);
 }
 
+.nav-links .nav-link:has(.cart-badge) .cart-badge {
+  top: -10px;
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
 .nav-actions {
   display: flex;
   align-items: center;
