@@ -31,16 +31,24 @@ function hashString(str) {
   return hash;
 }
 
+function hasSize(product, size) {
+  return Array.isArray(product?.sizes) && product.sizes.includes(size);
+}
+
+function normalizeClientStock(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return Math.max(0, Math.trunc(value));
+}
+
 /**
  * Tính tồn kho mặc định ổn định theo (product, size) nếu products.json chưa khai báo stockBySize.
  * Đảm bảo có phân bố tự nhiên (hết hàng / sắp hết / còn hàng) và luôn có ít nhất 1 size còn hàng.
  */
 function getBaseSizeStock(product, size) {
-  if (!product) return 0;
-  if (product.stockBySize && typeof product.stockBySize[size] === 'number') {
-    return Math.max(0, product.stockBySize[size]);
-  }
-  const sizes = product.sizes ?? [];
+  if (!product || !hasSize(product, size)) return 0;
+  const stockBySize = normalizeClientStock(product.stockBySize?.[size]);
+  if (stockBySize !== null) return stockBySize;
+  const sizes = product.sizes;
   const sizeIndex = sizes.indexOf(size);
   const seed = hashString(`${product.id}:${size}`);
   // Cho tối đa 1 size ở cuối/giữa hết hàng để mô phỏng trải nghiệm "báo khi có hàng"
@@ -53,15 +61,13 @@ function getBaseSizeStock(product, size) {
 }
 
 export function getSizeStock(product, size) {
-  if (!product || size == null) return 0;
-  if (typeof product.stockBySize?.[size] === 'number') {
-    return Math.max(0, product.stockBySize[size]);
-  }
+  if (!product || size == null || !hasSize(product, size)) return 0;
+  const stockBySize = normalizeClientStock(product.stockBySize?.[size]);
+  if (stockBySize !== null) return stockBySize;
   const overrides = readJson(STORAGE_KEYS.STOCK_OVERRIDES, {});
   const key = `${product.id}:${size}`;
-  if (typeof overrides[key] === 'number') {
-    return Math.max(0, overrides[key]);
-  }
+  const override = normalizeClientStock(overrides[key]);
+  if (override !== null) return override;
   return getBaseSizeStock(product, size);
 }
 

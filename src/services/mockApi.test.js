@@ -1833,3 +1833,171 @@ test('reviews require a delivered purchase and validate product, rating, and rev
     }
   }
 });
+
+test('fake API validate tồn kho số nguyên không âm, đồng bộ stockBySize và hỗ trợ điều chỉnh tồn', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const products = await request({ method: 'GET', url: '/api/products' });
+    assert.equal(products.status, 200);
+    assert.ok(products.data.every((product) =>
+      product.sizes.every((size) => Number.isInteger(product.stockBySize[size]) && product.stockBySize[size] >= 0)
+    ));
+
+    const baseProduct = {
+      id: 'inventory-product',
+      sku: 'INV-001',
+      name: 'Inventory Product',
+      brandId: 'kinetic',
+      category: 'running',
+      tags: [],
+      price: 1000000,
+      sizes: [39, 40],
+      image: '',
+      description: '',
+      rating: 0,
+      reviews: 0,
+      colors: [],
+    };
+    const createProduct = (stockBySize) => request({
+      method: 'POST',
+      url: '/api/products',
+      body: { ...baseProduct, stockBySize },
+    });
+
+    assert.equal((await createProduct({ 39: 1.5 })).status, 422);
+    assert.equal((await createProduct({ 39: -1 })).status, 422);
+    assert.equal((await createProduct({ 41: 2 })).status, 422);
+
+    const created = await createProduct({ 39: 2, 40: 0 });
+    assert.equal(created.status, 201);
+    assert.deepEqual(created.data.stockBySize, { 39: 2, 40: 0 });
+
+    const patched = await request({
+      method: 'PATCH',
+      url: '/api/products/inventory-product',
+      body: { stockBySize: { 39: 7 } },
+    });
+    assert.equal(patched.status, 200);
+    assert.deepEqual(patched.data.stockBySize, { 39: 7, 40: 0 });
+    let db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    assert.equal(db.inventory['inventory-product:39'], 7);
+    assert.equal(db.inventory['inventory-product:40'], 0);
+
+    const replaced = await request({
+      method: 'PUT',
+      url: '/api/products/inventory-product',
+      body: { stockBySize: { 39: 4, 40: 6 } },
+    });
+    assert.equal(replaced.status, 200);
+    assert.deepEqual(replaced.data.stockBySize, { 39: 4, 40: 6 });
+
+    const invalidPatch = await request({
+      method: 'PATCH',
+      url: '/api/products/inventory-product',
+      body: { stockBySize: { 39: 2.5 } },
+    });
+    assert.equal(invalidPatch.status, 422);
+    const invalidSizePatch = await request({
+      method: 'PATCH',
+      url: '/api/products/inventory-product',
+      body: { stockBySize: { 41: 2 } },
+    });
+    assert.equal(invalidSizePatch.status, 422);
+
+    const inventoryList = await request({
+      method: 'GET',
+      url: '/api/inventory?productId=inventory-product',
+    });
+    assert.equal(inventoryList.status, 200);
+    assert.deepEqual(inventoryList.data, [
+      { productId: 'inventory-product', size: 39, stock: 4 },
+      { productId: 'inventory-product', size: 40, stock: 6 },
+    ]);
+    const inventoryDetail = await request({
+      method: 'GET',
+      url: '/api/inventory/inventory-product',
+    });
+    assert.equal(inventoryDetail.status, 200);
+    assert.deepEqual(inventoryDetail.data.stockBySize, { 39: 4, 40: 6 });
+
+    const restocked = await request({
+      method: 'POST',
+      url: '/api/inventory/adjustments',
+      body: { productId: 'inventory-product', size: 39, delta: 5, reason: 'Nhập hàng' },
+    });
+    assert.equal(restocked.status, 200);
+    assert.equal(restocked.data.previousStock, 4);
+    assert.equal(restocked.data.stock, 9);
+    assert.equal(restocked.data.stockBySize[39], 9);
+
+    const overDeducted = await request({
+      method: 'POST',
+      url: '/api/inventory/adjustments',
+      body: { productId: 'inventory-product', size: 39, delta: -100 },
+    });
+    assert.equal(overDeducted.status, 409);
+    assert.equal(overDeducted.data.available, 9);
+    assert.equal((await request({
+      method: 'POST',
+      url: '/api/inventory/adjustments',
+      body: { productId: 'inventory-product', size: 39, delta: 1.5 },
+    })).status, 422);
+    assert.equal((await request({
+      method: 'POST',
+      url: '/api/inventory/adjustments',
+      body: { productId: 'inventory-product', size: 41, delta: 1 },
+    })).status, 422);
+    assert.equal((await request({
+      method: 'POST',
+      url: '/api/inventory/adjustments',
+      body: { productId: 'missing-product', size: 39, delta: 1 },
+    })).status, 404);
+
+    const directSet = await request({
+      method: 'PATCH',
+      url: '/api/inventory/inventory-product/40',
+      body: { stock: 3, reason: 'Kiểm kê' },
+    });
+    assert.equal(directSet.status, 200);
+    assert.equal(directSet.data.stock, 3);
+    assert.equal((await request({
+      method: 'PATCH',
+      url: '/api/inventory/inventory-product/40',
+      body: { stock: -1 },
+    })).status, 422);
+
+    const updatedProduct = await request({
+      method: 'GET',
+      url: '/api/products/inventory-product',
+    });
+    assert.deepEqual(updatedProduct.data.stockBySize, { 39: 9, 40: 3 });
+    db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    assert.equal(db.inventory['inventory-product:39'], 9);
+    assert.equal(db.inventory['inventory-product:40'], 3);
+    assert.equal(db.products.find((product) => product.id === 'inventory-product').stockBySize[39], 9);
+    assert.equal(db.inventoryAdjustments.length, 2);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});

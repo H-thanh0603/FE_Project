@@ -136,6 +136,12 @@ const API_EXAMPLES = [
     body: { description: 'Đã cập nhật từ API tester.' },
   },
   {
+    label: 'Sản phẩm · Cập nhật tồn kho theo size',
+    method: 'PATCH',
+    path: `/api/products/${PRODUCT_ID}`,
+    body: { stockBySize: { 39: 12, 40: 8 } },
+  },
+  {
     label: 'Sản phẩm · Thay thế',
     method: 'PUT',
     path: `/api/products/${PRODUCT_ID}`,
@@ -205,6 +211,20 @@ const API_EXAMPLES = [
     auth: true,
     headers: { 'Idempotency-Key': 'demo-reservation-1' },
     body: { shippingId: 'standard', quoteFingerprint: 'copy-from-quote-response' },
+  },
+  { label: 'Inventory · Danh sách tồn kho', method: 'GET', path: '/api/inventory' },
+  { label: 'Inventory · Tồn kho theo sản phẩm', method: 'GET', path: `/api/inventory/${PRODUCT_ID}` },
+  {
+    label: 'Inventory · Điều chỉnh tồn kho (nhập/xuất)',
+    method: 'POST',
+    path: '/api/inventory/adjustments',
+    body: { productId: PRODUCT_ID, size: 40, delta: 5, reason: 'Nhập hàng' },
+  },
+  {
+    label: 'Inventory · Đặt tồn kho một size',
+    method: 'PATCH',
+    path: `/api/inventory/${PRODUCT_ID}/40`,
+    body: { stock: 10, reason: 'Kiểm kê' },
   },
   { label: 'Đơn hàng · Danh sách', method: 'GET', path: '/api/orders', auth: true },
   {

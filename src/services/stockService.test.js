@@ -40,6 +40,31 @@ test('đọc stock override cũ để migrate tồn kho sang mock DB', () => {
   assert.equal(getSizeStock({ id: 'shoe-test', sizes: [40] }, 40), 2);
 });
 
+test('không báo tồn cho size không thuộc sản phẩm', () => {
+  globalThis.localStorage = createMemoryStorage();
+  assert.equal(getSizeStock({ id: 'shoe-test', sizes: [40, 41] }, 42), 0);
+  assert.equal(getSizeStock({
+    id: 'shoe-test',
+    sizes: [40],
+    stockBySize: { 42: 9 },
+  }, 42), 0);
+  assert.equal(getSizeStock({ id: 'shoe-test' }, 40), 0);
+});
+
+test('tồn kho phía client luôn là số nguyên không âm', () => {
+  globalThis.localStorage = createMemoryStorage();
+  assert.equal(getSizeStock({
+    id: 'shoe-test',
+    sizes: [40],
+    stockBySize: { 40: 3.7 },
+  }, 40), 3);
+  assert.equal(getSizeStock({
+    id: 'shoe-test',
+    sizes: [40],
+    stockBySize: { 40: -2 },
+  }, 40), 0);
+});
+
 test('đăng ký báo có hàng được tách theo email người nhận', () => {
   globalThis.localStorage = createMemoryStorage();
   subscribeRestock({ productId: 'shoe-test', size: 40, email: 'alice@example.com' });

@@ -41,6 +41,34 @@ function inventoryKey(productId, size) {
   return `${productId}:${size}`;
 }
 
+function isPlainObject(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+function isNonNegativeInteger(value) {
+  return Number.isInteger(value) && value >= 0;
+}
+
+function isValidStockMap(stockBySize, sizes) {
+  if (stockBySize === undefined) return true;
+  if (!isPlainObject(stockBySize)) return false;
+  const validSizeKeys = new Set((Array.isArray(sizes) ? sizes : []).map(String));
+  return Object.entries(stockBySize).every(
+    ([size, stock]) => validSizeKeys.has(size) && isNonNegativeInteger(stock),
+  );
+}
+
+function setInventoryStock(db, productId, size, stock) {
+  db.inventory[inventoryKey(productId, size)] = stock;
+  const product = Array.isArray(db.products)
+    ? db.products.find((item) => item.id === productId)
+    : null;
+  if (product) {
+    if (!isPlainObject(product.stockBySize)) product.stockBySize = {};
+    product.stockBySize[size] = stock;
+  }
+}
+
 function createInventory(products) {
   return Object.fromEntries(
     products.flatMap((product) =>
@@ -56,7 +84,13 @@ function releaseReservation(db, reservation, status, now = Date.now()) {
   if (reservation.status !== 'reserved') return false;
   for (const item of reservation.items) {
     const key = inventoryKey(item.id, item.size);
-    db.inventory[key] = (db.inventory[key] ?? 0) + item.quantity;
+    const current = db.inventory[key];
+    setInventoryStock(
+      db,
+      item.id,
+      item.size,
+      (isNonNegativeInteger(current) ? current : 0) + item.quantity,
+    );
   }
   reservation.status = status;
   reservation.releasedAt = new Date(now).toISOString();
@@ -84,7 +118,7 @@ function getDb() {
 function initDb() {
   const db = {
     catalogVersion: CATALOG_VERSION,
-    products: originalProducts,
+    products: clone(originalProducts),
     sourceProductIds: originalProducts.map((product) => product.id),
     sourceProductImages: Object.fromEntries(
       originalProducts.map((product) => [product.id, normalizeImagePath(product.image)]),
@@ -93,6 +127,7 @@ function initDb() {
     carts: {},
     orders: [],
     inventory: createInventory(originalProducts),
+    inventoryAdjustments: [],
     reservations: [],
     reservationRequests: {},
     orderIdempotency: {},
@@ -248,12 +283,16 @@ function loadDb() {
     for (const product of existing.products || []) {
       for (const size of product.sizes || []) {
         const key = inventoryKey(product.id, size);
-        if (!Number.isFinite(existing.inventory[key]) || existing.inventory[key] < 0) {
+        if (!isNonNegativeInteger(existing.inventory[key])) {
           existing.inventory[key] = getSizeStock(product, size);
           migrated = true;
         }
       }
     }
+  }
+  if (!Array.isArray(existing.inventoryAdjustments)) {
+    existing.inventoryAdjustments = [];
+    migrated = true;
   }
   if (!Array.isArray(existing.reservations)) {
     existing.reservations = [];
@@ -385,7 +424,9 @@ async function router(method, path, params, body, headers, db) {
   const getInventoryStock = (product, size) => {
     if (!product || !product.sizes?.includes(size)) return 0;
     const stock = db.inventory[inventoryKey(product.id, size)];
-    return Number.isFinite(stock) ? Math.max(0, stock) : getSizeStock(product, size);
+    if (isNonNegativeInteger(stock)) return stock;
+    const fallback = getSizeStock(product, size);
+    return isNonNegativeInteger(fallback) ? fallback : 0;
   };
   const withInventoryStock = (product) => {
     const result = clone(product);
@@ -394,13 +435,27 @@ async function router(method, path, params, body, headers, db) {
     );
     return result;
   };
-  const ensureProductInventory = (product) => {
-    for (const size of product.sizes || []) {
+  const ensureProductInventory = (product, stockOverrides = null) => {
+    const sizes = product.sizes || [];
+    const sizeKeys = new Set(sizes.map(String));
+    for (const key of Object.keys(db.inventory)) {
+      if (!key.startsWith(`${product.id}:`)) continue;
+      if (!sizeKeys.has(key.slice(product.id.length + 1))) delete db.inventory[key];
+    }
+    for (const size of sizes) {
       const key = inventoryKey(product.id, size);
-      if (!Number.isFinite(db.inventory[key]) || db.inventory[key] < 0) {
-        db.inventory[key] = getSizeStock(product, size);
+      const hasOverride =
+        isPlainObject(stockOverrides) && Object.hasOwn(stockOverrides, String(size));
+      if (hasOverride) {
+        db.inventory[key] = stockOverrides[String(size)];
+      } else if (!isNonNegativeInteger(db.inventory[key])) {
+        const seed = getSizeStock(product, size);
+        db.inventory[key] = isNonNegativeInteger(seed) ? seed : 0;
       }
     }
+    product.stockBySize = Object.fromEntries(
+      sizes.map((size) => [size, db.inventory[inventoryKey(product.id, size)]]),
+    );
   };
   const findProduct = (id) => {
     const p = db.products.find((x) => x.id === id);
@@ -416,6 +471,7 @@ async function router(method, path, params, body, headers, db) {
     Number.isFinite(product.price) && product.price >= 0 &&
     Array.isArray(product.tags) && product.tags.every((tag) => typeof tag === 'string') &&
     Array.isArray(product.sizes) && product.sizes.every(Number.isFinite) &&
+    isValidStockMap(product.stockBySize, product.sizes) &&
     Array.isArray(product.colors) && product.colors.every((color) => typeof color === 'string');
   const isUniqueProduct = (product, exceptId) =>
     !db.products.some((item) =>
@@ -1301,6 +1357,9 @@ async function router(method, path, params, body, headers, db) {
       ...clone(body || {}),
       id: body?.id || `product-${crypto.randomUUID()}`,
     };
+    if (!isValidStockMap(newProduct.stockBySize, newProduct.sizes)) {
+      return error(422, 'Tồn kho theo size phải là số nguyên không âm và chỉ gồm các size của sản phẩm.');
+    }
     if (!isValidProduct(newProduct)) {
       return error(422, 'Sản phẩm cần có id, SKU, tên, brandId, category, giá, tags, sizes và colors hợp lệ.');
     }
@@ -1310,10 +1369,12 @@ async function router(method, path, params, body, headers, db) {
     if (!isUniqueProduct(newProduct)) {
       return error(409, 'ID hoặc SKU sản phẩm đã tồn tại.');
     }
-    db.products.push(clone(newProduct));
-    ensureProductInventory(newProduct);
+    const storedProduct = clone(newProduct);
+    delete storedProduct.stockBySize;
+    db.products.push(storedProduct);
+    ensureProductInventory(storedProduct, newProduct.stockBySize);
     saveDb(db);
-    return json(201, withInventoryStock(newProduct));
+    return json(201, withInventoryStock(storedProduct));
   }
 
   if (prodMatch && method === 'PUT') {
@@ -1322,7 +1383,17 @@ async function router(method, path, params, body, headers, db) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return error(422, 'Dữ liệu sản phẩm không hợp lệ.');
     }
+    const hasStockOverride = Object.hasOwn(body, 'stockBySize');
     const updatedProduct = { ...db.products[idx], ...clone(body), id: prodMatch[1] };
+    if (hasStockOverride && !isValidStockMap(updatedProduct.stockBySize, updatedProduct.sizes)) {
+      return error(422, 'Tồn kho theo size phải là số nguyên không âm và chỉ gồm các size của sản phẩm.');
+    }
+    if (isPlainObject(updatedProduct.stockBySize) && Array.isArray(updatedProduct.sizes)) {
+      const validSizeKeys = new Set(updatedProduct.sizes.map(String));
+      updatedProduct.stockBySize = Object.fromEntries(
+        Object.entries(updatedProduct.stockBySize).filter(([size]) => validSizeKeys.has(size)),
+      );
+    }
     if (!isValidProduct(updatedProduct)) {
       return error(422, 'Dữ liệu sản phẩm không hợp lệ.');
     }
@@ -1333,7 +1404,7 @@ async function router(method, path, params, body, headers, db) {
       return error(409, 'SKU sản phẩm đã tồn tại.');
     }
     db.products[idx] = updatedProduct;
-    ensureProductInventory(updatedProduct);
+    ensureProductInventory(updatedProduct, hasStockOverride ? body.stockBySize : null);
     saveDb(db);
     return json(200, withInventoryStock(db.products[idx]));
   }
@@ -1344,7 +1415,17 @@ async function router(method, path, params, body, headers, db) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) {
       return error(422, 'Dữ liệu sản phẩm không hợp lệ.');
     }
+    const hasStockOverride = Object.hasOwn(body, 'stockBySize');
     const updatedProduct = { ...db.products[idx], ...clone(body) };
+    if (hasStockOverride && !isValidStockMap(updatedProduct.stockBySize, updatedProduct.sizes)) {
+      return error(422, 'Tồn kho theo size phải là số nguyên không âm và chỉ gồm các size của sản phẩm.');
+    }
+    if (isPlainObject(updatedProduct.stockBySize) && Array.isArray(updatedProduct.sizes)) {
+      const validSizeKeys = new Set(updatedProduct.sizes.map(String));
+      updatedProduct.stockBySize = Object.fromEntries(
+        Object.entries(updatedProduct.stockBySize).filter(([size]) => validSizeKeys.has(size)),
+      );
+    }
     if (!isValidProduct(updatedProduct)) {
       return error(422, 'Dữ liệu sản phẩm không hợp lệ.');
     }
@@ -1355,7 +1436,7 @@ async function router(method, path, params, body, headers, db) {
       return error(409, 'SKU sản phẩm đã tồn tại.');
     }
     db.products[idx] = updatedProduct;
-    ensureProductInventory(updatedProduct);
+    ensureProductInventory(updatedProduct, hasStockOverride ? body.stockBySize : null);
     saveDb(db);
     return json(200, withInventoryStock(db.products[idx]));
   }
@@ -1608,6 +1689,158 @@ async function router(method, path, params, body, headers, db) {
     return json(200, result.quote);
   }
 
+  /* ─── INVENTORY MANAGEMENT ───────────────────────────────────── */
+
+  if (path === '/api/inventory' && method === 'GET') {
+    const productFilter = typeof params.productId === 'string' ? params.productId : '';
+    const sizeFilter = params.size !== undefined ? Number(params.size) : null;
+    if (productFilter && !db.products.some((product) => product.id === productFilter)) {
+      return error(404, 'Không tìm thấy sản phẩm.');
+    }
+    const entries = [];
+    for (const product of db.products) {
+      if (productFilter && product.id !== productFilter) continue;
+      for (const size of product.sizes || []) {
+        if (sizeFilter !== null && size !== sizeFilter) continue;
+        entries.push({
+          productId: product.id,
+          size,
+          stock: getInventoryStock(product, size),
+        });
+      }
+    }
+    return json(200, entries);
+  }
+
+  if (path === '/api/inventory/adjustments' && method === 'POST') {
+    if (!isPlainObject(body)) {
+      return error(422, 'Dữ liệu điều chỉnh tồn kho không hợp lệ.');
+    }
+    const productId = typeof body.productId === 'string' ? body.productId.trim() : '';
+    if (!productId) return error(422, 'Thiếu productId.');
+    const product = db.products.find((entry) => entry.id === productId);
+    if (!product) return error(404, 'Sản phẩm không tồn tại.');
+    const size = Number(body.size);
+    if (
+      body.size === null ||
+      body.size === '' ||
+      !Number.isFinite(size) ||
+      !product.sizes?.includes(size)
+    ) {
+      return error(422, 'Kích cỡ không hợp lệ cho sản phẩm.');
+    }
+    if (!Number.isInteger(body.delta) || body.delta === 0) {
+      return error(422, 'Mức điều chỉnh phải là số nguyên khác 0.');
+    }
+    const previousStock = getInventoryStock(product, size);
+    const stock = previousStock + body.delta;
+    if (stock < 0) {
+      return error(409, `Không thể giảm quá tồn kho hiện có (${previousStock}).`, {
+        available: previousStock,
+      });
+    }
+    setInventoryStock(db, product.id, size, stock);
+    const adjustment = {
+      id: `inventory-adjustment-${crypto.randomUUID()}`,
+      productId: product.id,
+      size,
+      delta: body.delta,
+      previousStock,
+      stock,
+      reason: typeof body.reason === 'string' ? body.reason.trim() : '',
+      createdAt: new Date().toISOString(),
+    };
+    db.inventoryAdjustments.unshift(adjustment);
+    saveDb(db);
+    return json(200, {
+      productId: product.id,
+      size,
+      previousStock,
+      delta: body.delta,
+      stock,
+      stockBySize: withInventoryStock(product).stockBySize,
+      adjustment,
+    });
+  }
+
+  const inventoryProductMatch = path.match(/^\/api\/inventory\/([^/]+)$/);
+  if (inventoryProductMatch && method === 'GET') {
+    let productId;
+    try {
+      productId = decodeURIComponent(inventoryProductMatch[1]);
+    } catch {
+      return error(400, 'ID sản phẩm không hợp lệ.');
+    }
+    const product = db.products.find((entry) => entry.id === productId);
+    if (!product) return error(404, 'Không tìm thấy sản phẩm.');
+    return json(200, {
+      productId: product.id,
+      stockBySize: withInventoryStock(product).stockBySize,
+    });
+  }
+
+  const inventoryItemMatch = path.match(/^\/api\/inventory\/([^/]+)\/([^/]+)$/);
+  if (inventoryItemMatch && ['PATCH', 'PUT'].includes(method)) {
+    if (!isPlainObject(body)) {
+      return error(422, 'Dữ liệu điều chỉnh tồn kho không hợp lệ.');
+    }
+    let productId;
+    try {
+      productId = decodeURIComponent(inventoryItemMatch[1]);
+    } catch {
+      return error(400, 'ID sản phẩm không hợp lệ.');
+    }
+    const product = db.products.find((entry) => entry.id === productId);
+    if (!product) return error(404, 'Sản phẩm không tồn tại.');
+    const size = Number(decodeURIComponent(inventoryItemMatch[2]));
+    if (!Number.isFinite(size) || !product.sizes?.includes(size)) {
+      return error(422, 'Kích cỡ không hợp lệ cho sản phẩm.');
+    }
+    const previousStock = getInventoryStock(product, size);
+    let nextStock;
+    if (Object.hasOwn(body, 'delta')) {
+      if (!Number.isInteger(body.delta) || body.delta === 0) {
+        return error(422, 'Mức điều chỉnh phải là số nguyên khác 0.');
+      }
+      nextStock = previousStock + body.delta;
+      if (nextStock < 0) {
+        return error(409, `Không thể giảm quá tồn kho hiện có (${previousStock}).`, {
+          available: previousStock,
+        });
+      }
+    } else if (Object.hasOwn(body, 'stock')) {
+      if (!isNonNegativeInteger(body.stock)) {
+        return error(422, 'Tồn kho phải là số nguyên không âm.');
+      }
+      nextStock = body.stock;
+    } else {
+      return error(422, 'Cần cung cấp delta hoặc stock để điều chỉnh tồn kho.');
+    }
+    const delta = nextStock - previousStock;
+    setInventoryStock(db, product.id, size, nextStock);
+    const adjustment = {
+      id: `inventory-adjustment-${crypto.randomUUID()}`,
+      productId: product.id,
+      size,
+      delta,
+      previousStock,
+      stock: nextStock,
+      reason: typeof body.reason === 'string' ? body.reason.trim() : '',
+      createdAt: new Date().toISOString(),
+    };
+    db.inventoryAdjustments.unshift(adjustment);
+    saveDb(db);
+    return json(200, {
+      productId: product.id,
+      size,
+      previousStock,
+      delta,
+      stock: nextStock,
+      stockBySize: withInventoryStock(product).stockBySize,
+      adjustment,
+    });
+  }
+
   if (path === '/api/inventory/reservations' && method === 'POST') {
     const { userId, response: authError } = getAuthenticatedOwner();
     if (authError) return authError;
@@ -1671,7 +1904,10 @@ async function router(method, path, params, body, headers, db) {
       requirements.set(key, (requirements.get(key) ?? 0) + item.quantity);
     }
     for (const [key, quantity] of requirements) {
-      db.inventory[key] -= quantity;
+      const productId = key.slice(0, key.lastIndexOf(':'));
+      const size = Number(key.slice(key.lastIndexOf(':') + 1));
+      const current = isNonNegativeInteger(db.inventory[key]) ? db.inventory[key] : 0;
+      setInventoryStock(db, productId, size, Math.max(0, current - quantity));
     }
     db.reservations.unshift(reservation);
     db.reservationRequests[requestKey] = {
@@ -1867,14 +2103,26 @@ async function router(method, path, params, body, headers, db) {
       if (reservation?.status === 'consumed') {
         for (const item of reservation.items) {
           const key = inventoryKey(item.id, item.size);
-          db.inventory[key] = (db.inventory[key] ?? 0) + item.quantity;
+          const current = db.inventory[key];
+          setInventoryStock(
+            db,
+            item.id,
+            item.size,
+            (isNonNegativeInteger(current) ? current : 0) + item.quantity,
+          );
         }
         reservation.status = 'released';
         reservation.releasedAt = order.cancelledAt;
       } else if (!order.reservationId) {
         for (const item of order.items || []) {
           const key = inventoryKey(item.id, item.size);
-          db.inventory[key] = (db.inventory[key] ?? 0) + item.quantity;
+          const current = db.inventory[key];
+          setInventoryStock(
+            db,
+            item.id,
+            item.size,
+            (isNonNegativeInteger(current) ? current : 0) + item.quantity,
+          );
         }
       }
     } else {
