@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
 import { useAddresses } from '../context/AddressContext';
-import { useNotifications } from '../context/NotificationContext';
 import { useCreateOrderMutation } from '../services/ordersApi';
 import {
   useCreateInventoryReservationMutation,
@@ -55,7 +54,6 @@ export default function Checkout() {
   const { user } = useAuth();
   const ownerId = user ? user.id ?? user.email.toLowerCase() : null;
   const { addresses, loading: addressesLoading } = useAddresses();
-  const { pushNotification } = useNotifications();
   const defaultAddress = addresses.find((address) => address.isDefault);
   const [selectedAddressId, setSelectedAddressId] = useState(defaultAddress?.id ?? 'manual');
   const [hasSelectedAddress, setHasSelectedAddress] = useState(false);
@@ -202,11 +200,6 @@ export default function Checkout() {
       }).unwrap();
       setError('');
       setPlacedOrder(newOrder);
-      pushNotification({
-        title: 'Đặt hàng thành công',
-        message: `Đơn ${newOrder.id} đã được tạo và đang chờ xác nhận.`,
-        link: `/orders/${encodeURIComponent(newOrder.id)}`,
-      });
     } catch (err) {
       setError(err?.data?.error || 'Không thể tạo đơn hàng lúc này. Vui lòng thử lại.');
       if (err?.status === 409) refetchQuote();

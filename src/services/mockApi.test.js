@@ -396,6 +396,21 @@ test('checkout quote, reservation expiry, stock contention, cancellation restock
     assert.equal(createdOrder.data.items[0].quantity, 1);
     assert.equal(createdOrder.data.items[0].price, secondQuote.data.items[0].price);
     assert.equal(createdOrder.data.total, refreshedSecondQuote.data.total);
+    const createdOrderNotifications = await request({
+      method: 'GET',
+      url: '/api/notifications',
+      headers: secondUser.headers,
+    });
+    assert.equal(createdOrderNotifications.status, 200);
+    assert.equal(createdOrderNotifications.data.length, 1);
+    assert.equal(createdOrderNotifications.data[0].title, 'Thanh toán thất bại');
+    assert.equal(createdOrderNotifications.data[0].userId, secondUser.id);
+    assert.equal(createdOrderNotifications.data[0].read, false);
+    assert.deepEqual((await request({
+      method: 'GET',
+      url: '/api/notifications',
+      headers: firstUser.headers,
+    })).data, []);
     const completedReservationRetry = await reserve(
       secondUser,
       'second-reservation',
@@ -414,6 +429,11 @@ test('checkout quote, reservation expiry, stock contention, cancellation restock
       body: { ...orderBody, customer: { ...orderBody.customer, name: 'Changed Buyer' } },
     });
     assert.equal(changedRetry.status, 409);
+    assert.equal((await request({
+      method: 'GET',
+      url: '/api/notifications',
+      headers: secondUser.headers,
+    })).data.length, 1);
 
     const cancelledOrder = await request({
       method: 'PATCH',
@@ -422,6 +442,14 @@ test('checkout quote, reservation expiry, stock contention, cancellation restock
       body: { status: 'cancelled' },
     });
     assert.equal(cancelledOrder.status, 200);
+    const cancelledOrderNotifications = await request({
+      method: 'GET',
+      url: '/api/notifications',
+      headers: secondUser.headers,
+    });
+    assert.equal(cancelledOrderNotifications.data.length, 2);
+    assert.equal(cancelledOrderNotifications.data[0].title, 'Đơn hàng đã hủy');
+    assert.equal(cancelledOrderNotifications.data[1].title, 'Thanh toán thất bại');
     const restockedDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
     assert.equal(restockedDb.inventory[`${productId}:40`], 1);
     const restockedProduct = await request({
@@ -1992,6 +2020,307 @@ test('fake API validate tồn kho số nguyên không âm, đồng bộ stockByS
     assert.equal(db.inventory['inventory-product:40'], 3);
     assert.equal(db.products.find((product) => product.id === 'inventory-product').stockBySize[39], 9);
     assert.equal(db.inventoryAdjustments.length, 2);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('fake notification API yêu cầu đăng nhập, cô lập theo tài khoản, đánh dấu đọc/xóa và tự sinh theo sự kiện đơn', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const registerAndLogin = async (email) => {
+      const registered = await request({
+        method: 'POST',
+        url: '/api/auth/register',
+        body: { name: email, email, password: 'password123' },
+      });
+      assert.equal(registered.status, 201);
+      const login = await request({
+        method: 'POST',
+        url: '/api/auth/login',
+        body: { email, password: 'password123' },
+      });
+      assert.equal(login.status, 200);
+      return {
+        id: registered.data.id,
+        headers: { authorization: `Bearer ${login.data.token}` },
+      };
+    };
+    const firstUser = await registerAndLogin('notify-first@example.com');
+    const secondUser = await registerAndLogin('notify-second@example.com');
+
+    assert.equal((await request({
+      method: 'GET',
+      url: '/api/notifications',
+    })).status, 401);
+    assert.equal((await request({
+      method: 'POST',
+      url: '/api/notifications',
+      body: { title: 'Không xác thực', message: 'Nội dung' },
+    })).status, 401);
+
+    assert.equal((await request({
+      method: 'POST',
+      url: '/api/notifications',
+      headers: firstUser.headers,
+      body: { title: '', message: 'Nội dung' },
+    })).status, 422);
+    assert.equal((await request({
+      method: 'POST',
+      url: '/api/notifications',
+      headers: firstUser.headers,
+      body: { title: 'Tiêu đề', message: '', link: 123 },
+    })).status, 422);
+    assert.equal((await request({
+      method: 'POST',
+      url: '/api/notifications',
+      headers: firstUser.headers,
+      body: { title: 'Tiêu đề', message: 'Nội dung', link: 123 },
+    })).status, 422);
+    assert.equal((await request({
+      method: 'POST',
+      url: '/api/notifications',
+      headers: firstUser.headers,
+      body: { title: 'Tiêu đề', message: 'Nội dung', link: 'https://example.com' },
+    })).status, 422);
+    assert.equal((await request({
+      method: 'POST',
+      url: '/api/notifications',
+      headers: firstUser.headers,
+      body: { title: 'Tiêu đề', message: 'Nội dung', link: '//example.com' },
+    })).status, 422);
+
+    const createdOne = await request({
+      method: 'POST',
+      url: '/api/notifications',
+      headers: firstUser.headers,
+      body: {
+        title: 'Thông báo một',
+        message: 'Nội dung một',
+        link: '/orders/notify-one',
+        type: 'system',
+      },
+    });
+    assert.equal(createdOne.status, 201);
+    assert.equal(createdOne.data.userId, firstUser.id);
+    assert.equal(createdOne.data.read, false);
+    const createdTwo = await request({
+      method: 'POST',
+      url: '/api/notifications',
+      headers: firstUser.headers,
+      body: { title: 'Thông báo hai', message: 'Nội dung hai' },
+    });
+    assert.equal(createdTwo.status, 201);
+
+    const firstList = await request({
+      method: 'GET',
+      url: '/api/notifications',
+      headers: firstUser.headers,
+    });
+    assert.equal(firstList.status, 200);
+    assert.equal(firstList.data.length, 2);
+    assert.deepEqual(
+      firstList.data.map((item) => item.title).sort(),
+      ['Thông báo hai', 'Thông báo một'],
+    );
+    assert.equal((await request({
+      method: 'GET',
+      url: '/api/notifications',
+      headers: secondUser.headers,
+    })).data.length, 0);
+
+    assert.equal((await request({
+      method: 'PATCH',
+      url: `/api/notifications/${encodeURIComponent(createdOne.data.id)}/read`,
+      headers: secondUser.headers,
+    })).status, 404);
+    assert.equal((await request({
+      method: 'DELETE',
+      url: `/api/notifications/${encodeURIComponent(createdOne.data.id)}`,
+      headers: secondUser.headers,
+    })).status, 404);
+
+    const markedRead = await request({
+      method: 'PATCH',
+      url: `/api/notifications/${encodeURIComponent(createdOne.data.id)}/read`,
+      headers: firstUser.headers,
+    });
+    assert.equal(markedRead.status, 200);
+    assert.equal(markedRead.data.read, true);
+    const unreadList = await request({
+      method: 'GET',
+      url: '/api/notifications?unread=true',
+      headers: firstUser.headers,
+    });
+    assert.equal(unreadList.data.length, 1);
+    assert.equal(unreadList.data[0].id, createdTwo.data.id);
+
+    const markedAll = await request({
+      method: 'PATCH',
+      url: '/api/notifications/read-all',
+      headers: firstUser.headers,
+    });
+    assert.equal(markedAll.status, 200);
+    assert.equal(markedAll.data.updated, 1);
+    assert.ok(markedAll.data.notifications.every((item) => item.read));
+    assert.equal((await request({
+      method: 'GET',
+      url: '/api/notifications?unread=true',
+      headers: firstUser.headers,
+    })).data.length, 0);
+
+    const deletedOne = await request({
+      method: 'DELETE',
+      url: `/api/notifications/${encodeURIComponent(createdOne.data.id)}`,
+      headers: firstUser.headers,
+    });
+    assert.equal(deletedOne.status, 200);
+    assert.equal((await request({
+      method: 'GET',
+      url: '/api/notifications',
+      headers: firstUser.headers,
+    })).data.length, 1);
+
+    const imported = await request({
+      method: 'POST',
+      url: '/api/notifications/import',
+      headers: firstUser.headers,
+      body: {
+        notifications: [
+          {
+            title: 'Thông báo cũ mới hơn',
+            message: 'Nội dung cũ 1',
+            link: '/products/legacy',
+            type: 'legacy',
+            read: true,
+            createdAt: '2024-01-02T00:00:00.000Z',
+          },
+          {
+            title: 'Thông báo cũ hơn',
+            message: 'Nội dung cũ 2',
+            type: 'legacy',
+            read: false,
+            createdAt: '2024-01-01T00:00:00.000Z',
+          },
+        ],
+      },
+    });
+    assert.equal(imported.status, 201);
+    assert.equal(imported.data.imported, 2);
+    assert.equal(imported.data.notifications.length, 3);
+    assert.equal(
+      imported.data.notifications.find((item) => item.title === 'Thông báo cũ mới hơn').read,
+      true,
+    );
+    assert.equal((await request({
+      method: 'POST',
+      url: '/api/notifications/import',
+      headers: firstUser.headers,
+      body: { notifications: [] },
+    })).status, 422);
+
+    const cleared = await request({
+      method: 'DELETE',
+      url: '/api/notifications',
+      headers: firstUser.headers,
+    });
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.data.count, 3);
+    assert.equal((await request({
+      method: 'GET',
+      url: '/api/notifications',
+      headers: firstUser.headers,
+    })).data.length, 0);
+
+    const dbWithOrders = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    dbWithOrders.orders = [
+      { id: 'notify-cancel', userId: firstUser.id, status: 'pending', items: [] },
+      { id: 'notify-dev', userId: firstUser.id, status: 'pending', items: [] },
+      { id: 'notify-return', userId: firstUser.id, status: 'delivered', items: [] },
+      { id: 'notify-other', userId: secondUser.id, status: 'pending', items: [] },
+    ];
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(dbWithOrders));
+
+    assert.equal((await request({
+      method: 'PATCH',
+      url: '/api/orders/notify-cancel/status',
+      headers: firstUser.headers,
+      body: { status: 'cancelled' },
+    })).status, 200);
+    assert.equal((await request({
+      method: 'PATCH',
+      url: '/api/orders/notify-dev/status',
+      headers: firstUser.headers,
+      body: { status: 'confirmed', developmentTransition: true },
+    })).status, 200);
+    assert.equal((await request({
+      method: 'POST',
+      url: '/api/orders/notify-return/return-request',
+      headers: firstUser.headers,
+      body: { reason: 'Không vừa size' },
+    })).status, 201);
+
+    const eventNotifications = await request({
+      method: 'GET',
+      url: '/api/notifications',
+      headers: firstUser.headers,
+    });
+    assert.equal(eventNotifications.status, 200);
+    assert.equal(eventNotifications.data.length, 3);
+    const byTitle = new Map(eventNotifications.data.map((item) => [item.title, item]));
+    assert.ok(byTitle.has('Đơn hàng đã hủy'));
+    assert.ok(byTitle.has('Cập nhật đơn hàng'));
+    assert.ok(byTitle.has('Đã gửi yêu cầu trả hàng'));
+    assert.match(byTitle.get('Cập nhật đơn hàng').message, /Đã xác nhận/);
+    assert.equal(byTitle.get('Cập nhật đơn hàng').link, '/orders/notify-dev');
+    assert.equal((await request({
+      method: 'GET',
+      url: '/api/notifications',
+      headers: secondUser.headers,
+    })).data.length, 0);
+
+    const dbBeforeCap = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    const baseTime = Date.parse('2025-01-01T00:00:00.000Z');
+    dbBeforeCap.notifications = [
+      ...dbBeforeCap.notifications,
+      ...Array.from({ length: 55 }, (_, index) => ({
+        id: `legacy-notify-${index}`,
+        userId: firstUser.id,
+        title: `Thông báo cũ ${index}`,
+        message: 'Nội dung cũ',
+        read: false,
+        createdAt: new Date(baseTime + index * 1000).toISOString(),
+      })),
+    ];
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(dbBeforeCap));
+    const capped = await request({
+      method: 'GET',
+      url: '/api/notifications',
+      headers: firstUser.headers,
+    });
+    assert.equal(capped.status, 200);
+    assert.equal(capped.data.length, 50);
   } finally {
     await vite.close();
     if (previousLocalStorage) {

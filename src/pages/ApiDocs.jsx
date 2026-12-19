@@ -25,6 +25,7 @@ const BRAND_ID = 'kinetic';
 const ADDRESS_ID = 'replace-with-address-id';
 const CART_LINE_ID = 'replace-with-cart-line-id';
 const RESERVATION_ID = 'replace-with-reservation-id';
+const NOTIFICATION_ID = 'replace-with-notification-id';
 
 const API_EXAMPLES = [
   { label: 'Users · Danh sách tài khoản', method: 'GET', path: '/api/users' },
@@ -280,12 +281,68 @@ const API_EXAMPLES = [
     auth: true,
     body: { code: 'WELCOME10', subtotal: 1000000 },
   },
-  { label: 'Thông báo · Danh sách', method: 'GET', path: '/api/notifications' },
+  {
+    label: 'Thông báo · Danh sách',
+    method: 'GET',
+    path: '/api/notifications',
+    auth: true,
+  },
+  {
+    label: 'Thông báo · Chỉ chưa đọc',
+    method: 'GET',
+    path: '/api/notifications?unread=true',
+    auth: true,
+  },
   {
     label: 'Thông báo · Tạo',
     method: 'POST',
     path: '/api/notifications',
-    body: { title: 'Thông báo mới', message: 'Nội dung thông báo.' },
+    auth: true,
+    body: {
+      title: 'Thông báo mới',
+      message: 'Nội dung thông báo.',
+      link: '/orders/replace-with-order-id',
+      type: 'system',
+    },
+  },
+  {
+    label: 'Thông báo · Nhập dữ liệu cũ',
+    method: 'POST',
+    path: '/api/notifications/import',
+    auth: true,
+    body: {
+      notifications: [{
+        title: 'Thông báo cũ',
+        message: 'Nội dung thông báo cũ.',
+        link: null,
+        type: 'legacy',
+        read: false,
+      }],
+    },
+  },
+  {
+    label: 'Thông báo · Đánh dấu đã đọc',
+    method: 'PATCH',
+    path: `/api/notifications/${NOTIFICATION_ID}/read`,
+    auth: true,
+  },
+  {
+    label: 'Thông báo · Đánh dấu tất cả đã đọc',
+    method: 'PATCH',
+    path: '/api/notifications/read-all',
+    auth: true,
+  },
+  {
+    label: 'Thông báo · Xóa một thông báo',
+    method: 'DELETE',
+    path: `/api/notifications/${NOTIFICATION_ID}`,
+    auth: true,
+  },
+  {
+    label: 'Thông báo · Xóa tất cả',
+    method: 'DELETE',
+    path: '/api/notifications',
+    auth: true,
   },
 ];
 

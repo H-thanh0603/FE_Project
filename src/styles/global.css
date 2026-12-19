@@ -2197,6 +2197,12 @@ h1, h2, h3, h4 {
   color: var(--color-muted);
 }
 
+.noti-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
 .noti-list {
   list-style: none;
   display: flex;
@@ -2250,6 +2256,31 @@ h1, h2, h3, h4 {
 .noti-time {
   font-size: 0.75rem;
   color: var(--color-muted);
+}
+
+.noti-item-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .noti-item {
+    flex-wrap: wrap;
+  }
+
+  .noti-body {
+    flex-basis: calc(100% - 56px);
+  }
+
+  .noti-item-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    width: 100%;
+  }
 }
 
 /* Tồn kho theo từng size & đăng ký nhận thông báo có hàng */

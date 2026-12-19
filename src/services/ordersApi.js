@@ -29,6 +29,7 @@ export const ordersApi = catalogApi.injectEndpoints({
           ? [
               { type: 'Order', id: 'LIST' },
               { type: 'Coupon', id: 'LIST' },
+              { type: 'Notification', id: 'LIST' },
               'Products',
               'Cart',
             ]
@@ -47,6 +48,7 @@ export const ordersApi = catalogApi.injectEndpoints({
       invalidatesTags: (_result, _error, { id }) => [
         { type: 'Order', id },
         { type: 'Order', id: 'LIST' },
+        { type: 'Notification', id: 'LIST' },
         'Products',
       ],
     }),
@@ -59,6 +61,7 @@ export const ordersApi = catalogApi.injectEndpoints({
       invalidatesTags: (_result, _error, { id }) => [
         { type: 'Order', id },
         { type: 'Order', id: 'LIST' },
+        { type: 'Notification', id: 'LIST' },
       ],
     }),
   }),

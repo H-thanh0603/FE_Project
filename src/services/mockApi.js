@@ -27,9 +27,18 @@ import { isEmail, isNotEmpty, isPhone } from '../utils/validators.js';
 const DB_KEY = STORAGE_KEYS.MOCK_DB;
 const CATALOG_VERSION = 5;
 const RESERVATION_TTL_MS = 10 * 60 * 1000;
+const MAX_NOTIFICATIONS = 50;
 const DELAY_MIN = 200;
 const DELAY_MAX = 600;
 let mockOrderSeq = 0;
+
+const ORDER_STATUS_LABELS = {
+  pending: 'Chờ xác nhận',
+  confirmed: 'Đã xác nhận',
+  shipping: 'Đang giao hàng',
+  delivered: 'Đã giao hàng',
+  cancelled: 'Đã hủy',
+};
 
 /* ─── Khởi tạo DB ────────────────────────────────────────────────── */
 
@@ -78,6 +87,56 @@ function createInventory(products) {
       ]),
     ),
   );
+}
+
+function trimUserNotifications(db, userId) {
+  const userNotifications = db.notifications.filter((item) => item.userId === userId);
+  if (userNotifications.length <= MAX_NOTIFICATIONS) return;
+  const keepIds = new Set(userNotifications.slice(0, MAX_NOTIFICATIONS).map((item) => item.id));
+  db.notifications = db.notifications.filter(
+    (item) => item.userId !== userId || keepIds.has(item.id),
+  );
+}
+
+function isValidNotificationLink(link) {
+  return (
+    typeof link === 'string' &&
+    link.startsWith('/') &&
+    !link.startsWith('//') &&
+    link.length <= 500
+  );
+}
+
+function createNotification(db, userId, payload) {
+  const createdAt =
+    typeof payload.createdAt === 'string' && !Number.isNaN(Date.parse(payload.createdAt))
+      ? new Date(payload.createdAt).toISOString()
+      : new Date().toISOString();
+  const notification = {
+    id: `noti-${crypto.randomUUID()}`,
+    userId,
+    title: String(payload.title ?? '').trim(),
+    message: String(payload.message ?? '').trim(),
+    link:
+      typeof payload.link === 'string' && payload.link.trim()
+        ? payload.link.trim()
+        : null,
+    type:
+      typeof payload.type === 'string' && payload.type.trim()
+        ? payload.type.trim()
+        : 'system',
+    read: payload.read === true,
+    createdAt,
+  };
+  db.notifications.unshift(notification);
+  trimUserNotifications(db, userId);
+  return notification;
+}
+
+function getUserNotifications(db, userId, { unreadOnly = false } = {}) {
+  return db.notifications
+    .filter((item) => item.userId === userId && (!unreadOnly || !item.read))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 function releaseReservation(db, reservation, status, now = Date.now()) {
@@ -305,6 +364,56 @@ function loadDb() {
   if (!existing.orderIdempotency || typeof existing.orderIdempotency !== 'object' || Array.isArray(existing.orderIdempotency)) {
     existing.orderIdempotency = {};
     migrated = true;
+  }
+  if (!Array.isArray(existing.notifications)) {
+    existing.notifications = [];
+    migrated = true;
+  } else {
+    const notificationCounts = new Map();
+    const normalizedNotifications = [];
+    let notificationsChanged = false;
+    for (const item of existing.notifications) {
+      if (
+        !item ||
+        typeof item.userId !== 'string' || !item.userId.trim() ||
+        typeof item.title !== 'string' || !item.title.trim() ||
+        typeof item.message !== 'string' || !item.message.trim() ||
+        typeof item.createdAt !== 'string' || Number.isNaN(Date.parse(item.createdAt))
+      ) {
+        notificationsChanged = true;
+        continue;
+      }
+      const count = notificationCounts.get(item.userId) ?? 0;
+      if (count >= MAX_NOTIFICATIONS) {
+        notificationsChanged = true;
+        continue;
+      }
+      notificationCounts.set(item.userId, count + 1);
+      const normalizedItem = {
+        id: typeof item.id === 'string' && item.id ? item.id : `noti-${crypto.randomUUID()}`,
+        userId: item.userId,
+        title: item.title.trim(),
+        message: item.message.trim(),
+        link:
+          typeof item.link === 'string' && item.link.trim()
+            ? item.link.trim()
+            : null,
+        type:
+          typeof item.type === 'string' && item.type.trim()
+            ? item.type.trim()
+            : 'system',
+        read: item.read === true,
+        createdAt: new Date(item.createdAt).toISOString(),
+      };
+      if (JSON.stringify(normalizedItem) !== JSON.stringify(item)) {
+        notificationsChanged = true;
+      }
+      normalizedNotifications.push(normalizedItem);
+    }
+    if (notificationsChanged) {
+      existing.notifications = normalizedNotifications;
+      migrated = true;
+    }
   }
   if (!Array.isArray(existing.couponRedemptions)) {
     existing.couponRedemptions = existing.orders
@@ -2061,6 +2170,15 @@ async function router(method, path, params, body, headers, db) {
       orderId: newOrder.id,
     };
     db.carts[userId] = { items: [], coupon: null };
+    const paymentFailed = newOrder.payment.status === 'failed';
+    createNotification(db, userId, {
+      title: paymentFailed ? 'Thanh toán thất bại' : 'Đặt hàng thành công',
+      message: paymentFailed
+        ? `Đơn ${newOrder.id} đã được tạo nhưng thanh toán chưa thành công.`
+        : `Đơn ${newOrder.id} đã được tạo và đang chờ xác nhận.`,
+      link: `/orders/${encodeURIComponent(newOrder.id)}`,
+      type: 'order',
+    });
     saveDb(db);
     return json(201, clone(newOrder));
   }
@@ -2127,6 +2245,20 @@ async function router(method, path, params, body, headers, db) {
       }
     } else {
       order.statusUpdatedAt = new Date().toISOString();
+      createNotification(db, userId, {
+        title: 'Cập nhật đơn hàng',
+        message: `Đơn ${order.id} đã chuyển sang "${ORDER_STATUS_LABELS[nextStatus] ?? nextStatus}".`,
+        link: `/orders/${encodeURIComponent(order.id)}`,
+        type: 'order',
+      });
+    }
+    if (isCancellation) {
+      createNotification(db, userId, {
+        title: 'Đơn hàng đã hủy',
+        message: `Đơn ${order.id} đã được hủy.`,
+        link: `/orders/${encodeURIComponent(order.id)}`,
+        type: 'order',
+      });
     }
     saveDb(db);
     return json(200, clone(order));
@@ -2155,6 +2287,12 @@ async function router(method, path, params, body, headers, db) {
       reason,
       requestedAt: new Date().toISOString(),
     };
+    createNotification(db, auth.userId, {
+      title: 'Đã gửi yêu cầu trả hàng',
+      message: `Yêu cầu trả hàng cho đơn ${order.id} đang chờ duyệt.`,
+      link: `/orders/${encodeURIComponent(order.id)}`,
+      type: 'order',
+    });
     saveDb(db);
     return json(201, clone(order));
   }
@@ -2231,20 +2369,163 @@ async function router(method, path, params, body, headers, db) {
   /* ─── NOTIFICATIONS ────────────────────────────────────────────── */
 
   if (path === '/api/notifications' && method === 'GET') {
-    return json(200, clone(db.notifications));
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    const unreadOnly = params.unread === 'true' || params.unread === '1';
+    return json(200, clone(getUserNotifications(db, userId, { unreadOnly })));
   }
 
   if (path === '/api/notifications' && method === 'POST') {
-    if (!body || !body.message) return error(422, 'Thiếu nội dung thông báo.');
-    const notif = {
-      id: 'notif-' + Date.now(),
-      ...clone(body),
-      read: false,
-      createdAt: new Date().toISOString(),
-    };
-    db.notifications.unshift(notif);
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    const title = typeof body?.title === 'string' ? body.title.trim() : '';
+    const message = typeof body?.message === 'string' ? body.message.trim() : '';
+    if (!title || !message) {
+      return error(422, 'Tiêu đề và nội dung thông báo là bắt buộc.');
+    }
+    if (title.length > 120 || message.length > 500) {
+      return error(422, 'Tiêu đề tối đa 120 ký tự và nội dung tối đa 500 ký tự.');
+    }
+    const rawLink = body?.link;
+    if (rawLink !== undefined && rawLink !== null && typeof rawLink !== 'string') {
+      return error(422, 'Liên kết thông báo không hợp lệ.');
+    }
+    const link = typeof rawLink === 'string' && rawLink.trim() ? rawLink.trim() : null;
+    if (link && !isValidNotificationLink(link)) {
+      return error(422, 'Liên kết thông báo phải là đường dẫn nội bộ bắt đầu bằng "/".');
+    }
+    if (
+      body?.type !== undefined &&
+      body?.type !== null &&
+      (typeof body.type !== 'string' || body.type.trim().length > 50)
+    ) {
+      return error(422, 'Loại thông báo không hợp lệ.');
+    }
+    const notification = createNotification(db, userId, {
+      title,
+      message,
+      link,
+      type: body.type,
+    });
     saveDb(db);
-    return json(201, notif);
+    return json(201, clone(notification));
+  }
+
+  if (path === '/api/notifications/import' && method === 'POST') {
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    if (!Array.isArray(body?.notifications) || body.notifications.length === 0) {
+      return error(422, 'Danh sách thông báo cần nhập không hợp lệ.');
+    }
+    if (body.notifications.length > MAX_NOTIFICATIONS) {
+      return error(422, `Chỉ được nhập tối đa ${MAX_NOTIFICATIONS} thông báo mỗi lần.`);
+    }
+    const normalized = [];
+    for (const item of body.notifications) {
+      const title = typeof item?.title === 'string' ? item.title.trim() : '';
+      const message = typeof item?.message === 'string' ? item.message.trim() : '';
+      if (!title || !message || title.length > 120 || message.length > 500) {
+        return error(422, 'Một thông báo cần nhập không hợp lệ.');
+      }
+      if (item.link !== undefined && item.link !== null && typeof item.link !== 'string') {
+        return error(422, 'Liên kết thông báo cần nhập không hợp lệ.');
+      }
+      const link = typeof item.link === 'string' && item.link.trim() ? item.link.trim() : null;
+      if (link && !isValidNotificationLink(link)) {
+        return error(422, 'Liên kết thông báo cần nhập phải là đường dẫn nội bộ.');
+      }
+      if (
+        item.type !== undefined &&
+        item.type !== null &&
+        (typeof item.type !== 'string' || item.type.trim().length > 50)
+      ) {
+        return error(422, 'Loại thông báo cần nhập không hợp lệ.');
+      }
+      normalized.push({
+        title,
+        message,
+        link,
+        type: typeof item.type === 'string' ? item.type : 'legacy',
+        read: item.read === true,
+        createdAt: item.createdAt,
+      });
+    }
+    for (const item of [...normalized].reverse()) {
+      createNotification(db, userId, item);
+    }
+    saveDb(db);
+    return json(201, {
+      imported: normalized.length,
+      notifications: clone(getUserNotifications(db, userId)),
+    });
+  }
+
+  if (path === '/api/notifications/read-all' && method === 'PATCH') {
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    let updated = 0;
+    for (const item of db.notifications) {
+      if (item.userId === userId && !item.read) {
+        item.read = true;
+        updated += 1;
+      }
+    }
+    if (updated) saveDb(db);
+    return json(200, {
+      updated,
+      unreadCount: 0,
+      notifications: clone(getUserNotifications(db, userId)),
+    });
+  }
+
+  const notificationReadMatch = path.match(/^\/api\/notifications\/([^/]+)\/read$/);
+  if (notificationReadMatch && method === 'PATCH') {
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    let notificationId;
+    try {
+      notificationId = decodeURIComponent(notificationReadMatch[1]);
+    } catch {
+      return error(400, 'ID thông báo không hợp lệ.');
+    }
+    const notification = db.notifications.find(
+      (item) => item.id === notificationId && item.userId === userId,
+    );
+    if (!notification) return error(404, 'Không tìm thấy thông báo.');
+    if (!notification.read) {
+      notification.read = true;
+      saveDb(db);
+    }
+    return json(200, clone(notification));
+  }
+
+  if (path === '/api/notifications' && method === 'DELETE') {
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    const before = db.notifications.length;
+    db.notifications = db.notifications.filter((item) => item.userId !== userId);
+    const deleted = before - db.notifications.length;
+    if (deleted) saveDb(db);
+    return json(200, { deleted: true, count: deleted });
+  }
+
+  const notificationMatch = path.match(/^\/api\/notifications\/([^/]+)$/);
+  if (notificationMatch && method === 'DELETE') {
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    let notificationId;
+    try {
+      notificationId = decodeURIComponent(notificationMatch[1]);
+    } catch {
+      return error(400, 'ID thông báo không hợp lệ.');
+    }
+    const index = db.notifications.findIndex(
+      (item) => item.id === notificationId && item.userId === userId,
+    );
+    if (index < 0) return error(404, 'Không tìm thấy thông báo.');
+    db.notifications.splice(index, 1);
+    saveDb(db);
+    return json(200, { deleted: true, id: notificationId });
   }
 
   /* ─── 404 ──────────────────────────────────────────────────────── */

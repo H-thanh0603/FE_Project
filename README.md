@@ -30,7 +30,7 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | Giỏ hàng & Mini Cart Drawer (thêm / sửa / xóa) | ✅ | RTK Query gọi fake API có Bearer token; mock DB lưu riêng từng tài khoản, Redux giữ trạng thái giao diện |
 | Hoàn tác xóa sản phẩm khỏi giỏ | ✅ | Gọi fake API để khôi phục size, phối màu, số lượng trong 5 giây; hết hiệu lực khi tải lại trang, xóa toàn bộ giỏ hoặc đặt hàng |
 | Giao tiếp API & cache danh mục | ✅ | UI lấy sản phẩm/thương hiệu qua Fetch API + RTK Query; MSW trả dữ liệu từ mock DB trong trình duyệt, có trạng thái tải / lỗi / thử lại |
-| API Docs & Tester | ✅ | `/dev/api-docs` có ví dụ cho các endpoint mock, bao gồm CRUD sản phẩm/thương hiệu, auth, hồ sơ, sổ địa chỉ, giỏ hàng/voucher và `GET /api/users` |
+| API Docs & Tester | ✅ | `/dev/api-docs` có ví dụ cho các endpoint mock, bao gồm CRUD sản phẩm/thương hiệu, auth, hồ sơ, sổ địa chỉ, giỏ hàng/voucher, tồn kho, thông báo và `GET /api/users` |
 | Danh sách yêu thích | ✅ | `WishlistContext`, tích hợp nút tim trên thẻ sản phẩm |
 | Sản phẩm đã xem gần đây | ✅ | Lưu tối đa 8 sản phẩm trong LocalStorage; hiển thị ở trang chủ và chi tiết |
 | Tìm kiếm, lọc theo thương hiệu, danh mục, giá, size, màu và khuyến mãi | ✅ | `ProductFilter`, đồng bộ toàn bộ tham số lọc/sắp xếp/trang lên URL query |
@@ -52,7 +52,7 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | Tự động cuộn trang & nút Back to Top | ✅ | `ScrollToTop` khi đổi route và nút nổi `BackToTop` cuộn mượt |
 | Áp dụng mã giảm giá (mô phỏng) | ✅ | `couponService` + `CouponInput` + `CouponSuggestions`; giảm giá lưu vào đơn |
 | Thông báo nổi (toast) | ✅ | `ToastContext` + `ToastStack`; báo khi thêm vào giỏ, áp mã giảm giá |
-| Thông báo trong ứng dụng (mô phỏng) | ✅ | Chuông trên Navbar kèm số chưa đọc, trang `/notifications`; sinh khi đặt, hủy, đổi trạng thái đơn |
+| Thông báo trong ứng dụng (fake API) | ✅ | Chuông trên Navbar kèm số chưa đọc, trang `/notifications`; dữ liệu theo tài khoản qua RTK Query, đánh dấu đã đọc/xóa từng mục, lọc chưa đọc, đồng bộ đa tab bằng polling + storage event. Server tự sinh khi đặt, hủy, đổi trạng thái đơn hoặc gửi yêu cầu trả hàng |
 | So sánh sản phẩm | ✅ | Tick chọn trên ProductCard, tối đa 4 sản phẩm; trang `/compare` dạng bảng, badge trên Navbar |
 | Gợi ý sản phẩm liên quan | ✅ | Ở trang chi tiết, chấm điểm theo thương hiệu, danh mục và nhãn chung |
 | Autocomplete tìm kiếm + lịch sử tìm kiếm & menu mobile | ✅ | Gợi ý khi gõ, điều hướng bằng bàn phím, lưu 5 từ khóa gần nhất; drawer mobile trên Navbar |
@@ -144,6 +144,7 @@ FE_Project/
 │   │   ├── cartApi.js           # RTK Query giỏ hàng, coupon và mutations
 │   │   ├── authService.js       # Đăng ký, đăng nhập, hồ sơ và mật khẩu qua fake API
 │   │   ├── addressService.js    # Sổ địa chỉ qua fake API
+│   │   ├── notificationService.js # RTK Query thông báo theo tài khoản
 │   │   ├── apiConfig.js         # Cấu hình API base URL và MSW
 │   │   ├── mockApi.js           # Router và mock database chạy trong browser
 │   │   ├── cartService.js       # Tính tổng tiền, số lượng
