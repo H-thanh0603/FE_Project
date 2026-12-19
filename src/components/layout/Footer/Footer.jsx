@@ -1,56 +1,42 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { isEmail } from '../../../utils/validators';
-import { STORAGE_KEYS } from '../../../utils/constants';
+import useNewsletterSubscription from '../../../hooks/useNewsletterSubscription';
 import { useToast } from '../../../context/ToastContext';
 import Modal from '../../common/Modal/Modal';
 import SizeGuideModal from '../../product/SizeGuideModal/SizeGuideModal';
 
-const FOOTER_PROMO_CODE = 'WELCOME15';
-
-function savePromoSubscriber(email) {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEYS.PROMO_SUBSCRIBERS);
-    const list = raw ? JSON.parse(raw) : [];
-    const normalized = email.trim().toLowerCase();
-    if (!list.includes(normalized)) {
-      window.localStorage.setItem(
-        STORAGE_KEYS.PROMO_SUBSCRIBERS,
-        JSON.stringify([normalized, ...list]),
-      );
-    }
-  } catch {
-    // Bỏ qua nếu localStorage bị chặn
-  }
-}
-
 export default function Footer() {
   const { showToast } = useToast();
-  const [email, setEmail] = useState('');
-  const [error, setError] = useState('');
-  const [subscribed, setSubscribed] = useState(false);
+  const {
+    email,
+    error,
+    result,
+    isLoading,
+    handleEmailChange,
+    handleSubmit,
+  } = useNewsletterSubscription('footer');
   const [isSizeGuideOpen, setIsSizeGuideOpen] = useState(false);
   const [infoModal, setInfoModal] = useState(null);
 
-  const handlePromoSubmit = (event) => {
-    event.preventDefault();
-    if (!isEmail(email)) {
-      setError('Vui lòng nhập địa chỉ email hợp lệ.');
-      return;
-    }
-    savePromoSubscriber(email);
-    setError('');
-    setSubscribed(true);
-    setEmail('');
-    showToast(`Đã kích hoạt mã giảm 15%: ${FOOTER_PROMO_CODE}`, 'success');
+  const handlePromoSubmit = async (event) => {
+    const response = await handleSubmit(event);
+    if (!response) return;
+    showToast(
+      response.alreadySubscribed
+        ? `Email đã đăng ký trước đó. Mã ưu đãi: ${response.promoCode}`
+        : `Đăng ký thành công. Mã ưu đãi của bạn: ${response.promoCode}`,
+      'success',
+    );
   };
 
   const handleCopyCode = async () => {
+    const promoCode = result?.promoCode;
+    if (!promoCode) return;
     try {
-      await navigator.clipboard.writeText(FOOTER_PROMO_CODE);
-      showToast(`Đã sao chép mã ${FOOTER_PROMO_CODE}`, 'success');
+      await navigator.clipboard.writeText(promoCode);
+      showToast(`Đã sao chép mã ${promoCode}`, 'success');
     } catch {
-      showToast(`Mã ưu đãi của bạn: ${FOOTER_PROMO_CODE}`, 'info');
+      showToast(`Mã ưu đãi của bạn: ${promoCode}`, 'info');
     }
   };
 
@@ -147,7 +133,7 @@ export default function Footer() {
           <div>
             <h4 className="footer-heading">Ưu Đãi Độc Quyền</h4>
             <p className="footer-promo">
-              Đăng ký ngay để nhận thông báo drop giới hạn và ưu đãi 15% cho đơn đầu tiên.
+              Đăng ký email để nhận mã WELCOME15 giảm 15% cho đơn hàng đầu tiên.
             </p>
             <form onSubmit={handlePromoSubmit} noValidate>
               <input
@@ -155,21 +141,30 @@ export default function Footer() {
                 type="email"
                 placeholder="Nhập email của bạn..."
                 aria-label="Email nhận ưu đãi"
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? 'footer-promo-error' : undefined}
                 value={email}
-                onChange={(event) => {
-                  setEmail(event.target.value);
-                  if (error) setError('');
-                }}
+                onChange={(event) => handleEmailChange(event.target.value)}
               />
-              <button type="submit" className="btn btn--red" style={{ width: '100%' }}>
-                Nhận Code -15%
+              <button
+                type="submit"
+                className="btn btn--red"
+                style={{ width: '100%' }}
+                disabled={isLoading}
+              >
+                {isLoading ? 'Đang đăng ký...' : 'Nhận Code -15%'}
               </button>
             </form>
-            {error && <p className="footer-promo-error">{error}</p>}
-            {subscribed && (
+            {error && (
+              <p id="footer-promo-error" className="footer-promo-error" role="alert">
+                {error}
+              </p>
+            )}
+            {result && (
               <div className="footer-promo-success" role="status">
                 <span>
-                  Mã của bạn: <strong>{FOOTER_PROMO_CODE}</strong>
+                  {result.alreadySubscribed && 'Email đã đăng ký trước đó. '}
+                  Mã của bạn: <strong>{result.promoCode}</strong>
                 </span>
                 <button type="button" className="footer-promo-copy" onClick={handleCopyCode}>
                   Sao chép

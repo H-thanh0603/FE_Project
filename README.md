@@ -24,13 +24,15 @@ Trạng thái: ✅ Đã hoàn thành · 🚧 Đang phát triển · 📋 Dự ki
 | Tính năng | Trạng thái | Ghi chú |
 | --- | :---: | --- |
 | Khởi tạo cấu trúc dự án (Vite + React) | ✅ | Cấu hình chạy được với `npm run dev` |
-| Giao diện trang chủ theo thiết kế Kinetic | ✅ | Hero, danh mục lọc sản phẩm, flash drop + countdown, tabs sản phẩm, công nghệ, cam kết, cộng đồng, newsletter |
-| Banner trang chủ liên kết chi tiết | ✅ | Ảnh Hero và Flash Drop mở đúng trang sản phẩm tương ứng |
+| Giao diện trang chủ theo thiết kế Kinetic | ✅ | Hero, danh mục có số mẫu động, sản phẩm hot nhất, tabs sản phẩm nổi bật, công nghệ, cam kết, cộng đồng, newsletter |
+| Banner & CTA trang chủ liên kết chi tiết | ✅ | Ảnh Hero và khối sản phẩm hot lấy dữ liệu từ API, bấm vào mở đúng `/products/:id` |
+| Nội dung trang chủ qua fake API | ✅ | `GET /api/homepage` trả nội dung seed và tự đếm số mẫu theo danh mục; `GET /api/products/hot` chọn sản phẩm mua nhiều nhất từ đơn chưa hủy, fallback theo nhãn bán chạy/đánh giá; UI có trạng thái tải, lỗi và thử lại |
+| Đăng ký newsletter qua fake API | ✅ | `POST /api/newsletter/subscriptions` dùng chung cho trang chủ và Footer, chuẩn hóa email, chống trùng trong mock DB, trả mã `WELCOME15`; không gửi email thật và không thay đổi luật coupon |
 | Dữ liệu sản phẩm & thương hiệu JSON | ✅ | `src/data/`, 26 sản phẩm thuộc 5 thương hiệu; danh mục và nhãn được chuẩn hóa |
 | Giỏ hàng & Mini Cart Drawer (thêm / sửa / xóa) | ✅ | RTK Query gọi fake API có Bearer token; mock DB lưu riêng từng tài khoản, Redux giữ trạng thái giao diện |
 | Hoàn tác xóa sản phẩm khỏi giỏ | ✅ | Gọi fake API để khôi phục size, phối màu, số lượng trong 5 giây; hết hiệu lực khi tải lại trang, xóa toàn bộ giỏ hoặc đặt hàng |
 | Giao tiếp API & cache danh mục | ✅ | UI lấy sản phẩm/thương hiệu qua Fetch API + RTK Query; MSW trả dữ liệu từ mock DB trong trình duyệt, có trạng thái tải / lỗi / thử lại |
-| API Docs & Tester | ✅ | `/dev/api-docs` có ví dụ cho các endpoint mock, bao gồm CRUD sản phẩm/thương hiệu, auth, hồ sơ, sổ địa chỉ, giỏ hàng/voucher, tồn kho, thông báo và `GET /api/users` |
+| API Docs & Tester | ✅ | `/dev/api-docs` có ví dụ cho các endpoint mock, bao gồm CRUD sản phẩm/thương hiệu, trang chủ, sản phẩm hot, newsletter, auth, hồ sơ, sổ địa chỉ, giỏ hàng/voucher, tồn kho, thông báo và `GET /api/users` |
 | Danh sách yêu thích | ✅ | `WishlistContext`, tích hợp nút tim trên thẻ sản phẩm |
 | Sản phẩm đã xem gần đây | ✅ | Lưu tối đa 8 sản phẩm trong LocalStorage; hiển thị ở trang chủ và chi tiết |
 | Tìm kiếm, lọc theo thương hiệu, danh mục, giá, size, màu và khuyến mãi | ✅ | `ProductFilter`, đồng bộ toàn bộ tham số lọc/sắp xếp/trang lên URL query |
@@ -95,7 +97,7 @@ FE_Project/
 │   ├── components/          # Component tái sử dụng, chia theo nhóm
 │   │   ├── common/          #   Modal, Pagination, Loading, ErrorBoundary, ProtectedRoute, SearchAutocomplete, Skeleton, Toast, BackToTop, ScrollToTop
 │   │   ├── layout/          #   Navbar, Footer, MainLayout, AuthLayout
-│   │   ├── home/            #   8 section trang chủ (hero, flash drop, tabs...)
+│   │   ├── home/            #   8 section trang chủ (hero, danh mục, sản phẩm hot, tabs nổi bật, công nghệ, cam kết, cộng đồng, newsletter)
 │   │   ├── product/         #   ProductCard, ProductFilter, ProductSort, ProductGallery, ProductReviews, QuickViewModal, SizeGuideModal, RelatedProducts, RecentlyViewed
 │   │   ├── compare/         #   CompareTable
 │   │   └── cart/            #   CartItem, CartSummary, MiniCartDrawer, CouponInput, CouponSuggestions, FreeShippingProgress
@@ -137,16 +139,17 @@ FE_Project/
 │   │   ├── useFocusTrap.js      # Giữ vòng Tab trong Modal / Drawer / Lightbox
 │   │   ├── useScrollReveal.js   # Hiệu ứng hiện phần tử khi cuộn
 │   │   ├── useSearchHistory.js  # Lưu / xóa lịch sử từ khóa tìm kiếm
-│   │   └── useCountdown.js      # Đếm ngược cho khối Flash Drop
+│   │   └── useNewsletterSubscription.js # Luồng đăng ký newsletter dùng chung qua fake API
 │   │
 │   ├── services/            # Truy xuất và xử lý dữ liệu
 │   │   ├── productService.js    # RTK Query endpoints gọi GET products / brands
+│   │   ├── homepageService.js   # RTK Query trang chủ, sản phẩm hot và đăng ký newsletter
 │   │   ├── cartApi.js           # RTK Query giỏ hàng, coupon và mutations
 │   │   ├── authService.js       # Đăng ký, đăng nhập, hồ sơ và mật khẩu qua fake API
 │   │   ├── addressService.js    # Sổ địa chỉ qua fake API
 │   │   ├── notificationService.js # RTK Query thông báo theo tài khoản
 │   │   ├── apiConfig.js         # Cấu hình API base URL và MSW
-│   │   ├── mockApi.js           # Router và mock database chạy trong browser
+│   │   ├── mockApi.js           # Router, seed nội dung trang chủ và mock database chạy trong browser
 │   │   ├── cartService.js       # Tính tổng tiền, số lượng
 │   │   ├── couponService.js     # Kiểm tra và tính giảm giá mã voucher
 │   │   ├── orderService.js      # Lưu / đọc / cập nhật đơn hàng (LocalStorage)
@@ -158,7 +161,7 @@ FE_Project/
 │   ├── data/                # Dữ liệu JSON mô phỏng
 │   │   ├── products.json        # Danh sách giày
 │   │   ├── brands.json          # Thương hiệu
-│   │   └── homepage.json        # Nội dung các section trang chủ
+│   │   └── homepage.json        # Seed nội dung trang chủ cho fake API, UI không import trực tiếp
 │   │
 │   ├── utils/               # Hàm tiện ích dùng chung
 │   │   ├── formatPrice.js       # Định dạng tiền VND
@@ -221,12 +224,15 @@ Sau đó mở địa chỉ mà Vite hiển thị trên terminal — thông thư�
 
 ### Kiểm tra API và Redux trong 1 phút
 
-1. Chạy `npm run dev`, mở `/products`.
-2. Đăng nhập, mở DevTools → Network → Fetch/XHR: xem `GET /api/products`, `GET /api/brands` và `GET /api/cart` trả JSON với status `200` qua Service Worker.
+1. Chạy `npm run dev`, mở `/products` hoặc trang chủ.
+2. Đăng nhập, mở DevTools → Network → Fetch/XHR: xem `GET /api/products`, `GET /api/brands`, `GET /api/homepage`, `GET /api/products/hot` và `GET /api/cart` trả JSON với status `200` qua Service Worker.
 3. Thêm/cập nhật/xóa sản phẩm: các request `/api/cart/*` dùng Bearer token; giỏ hàng và coupon được lưu trong mock DB theo tài khoản.
-4. Tải lại trang: giỏ hàng được tải lại từ fake API; dữ liệu không đồng bộ giữa thiết bị hay trình duyệt khác.
+4. Gửi form newsletter ở trang chủ hoặc Footer để xem `POST /api/newsletter/subscriptions`: email được chuẩn hóa, lưu một lần trong `newsletterSubscribers` và trả `promoCode: "WELCOME15"`. Không có email thật nào được gửi; mã ưu đãi dùng đúng luật coupon hiện có.
+5. Tải lại trang: giỏ hàng, đăng ký newsletter và các dữ liệu API khác được tải lại từ fake API; dữ liệu không đồng bộ giữa thiết bị hay trình duyệt khác.
 
-Luồng dữ liệu: component → `useCatalog` → cache RTK Query → Fetch API → MSW → router `mockApi.js` → JSON / LocalStorage. `CatalogGate` đợi tải xong trước khi hiển thị ứng dụng và cung cấp nút **Thử lại** khi request lỗi.
+Luồng dữ liệu: component → hook/RTK Query (`useCatalog`, `homepageService`) → Fetch API → MSW → router `mockApi.js` → JSON / LocalStorage. `CatalogGate` tải trước danh mục; trang chủ tự hiển thị trạng thái đang tải, lỗi và nút **Thử lại** khi một trong các API trang chủ / danh mục / sản phẩm hot thất bại.
+
+`src/data/homepage.json` là seed nội dung cho `GET /api/homepage`; `src/data/products.json` và `src/data/brands.json` là seed cho mock DB, không phải dữ liệu UI đọc trực tiếp. Số mẫu theo danh mục được tính từ `db.products`. `GET /api/products/hot` cộng `quantity` theo đơn hàng chưa hủy và không thanh toán lỗi; nếu chưa có đơn thì chọn theo nhãn `bestseller`, rating và lượt đánh giá. Đăng ký newsletter mới lưu email nguồn `homepage`/`footer`, gửi lại cùng email trả trạng thái đã đăng ký trước đó.
 
 Thêm sản phẩm mới hoặc đổi đường dẫn ảnh trong `src/data/products.json` sẽ tự đồng bộ vào mock database LocalStorage khi API được gọi; không cần sửa `mockApi.js` hay tăng phiên bản catalog cho từng thay đổi. Ảnh đã PATCH trực tiếp qua API vẫn được giữ lại nếu khác với giá trị nguồn. Sản phẩm đã xóa qua API không tự được thêm lại.
 
@@ -240,6 +246,7 @@ Thêm sản phẩm mới hoặc đổi đường dẫn ảnh trong `src/data/pro
 - **Hook / hàm tiện ích**: `camelCase`; tên hook luôn bắt đầu bằng `use`.
 - **Context**: tách `Provider` và custom hook (ví dụ `useCart()`) để component chỉ dùng hook, không import context trực tiếp.
 - **Dữ liệu danh mục**: component dùng `useCatalog`, dữ liệu được tải qua các endpoint trong `services/productService.js`; không import JSON sản phẩm trực tiếp vào component.
+- **Dữ liệu trang chủ**: component nhận nội dung từ `GET /api/homepage` qua `homepageService`; không import trực tiếp `homepage.json`. Hero và khối sản phẩm hot lấy thông tin sản phẩm từ danh mục / `GET /api/products/hot`.
 - **Catalog**: mỗi sản phẩm có một `category` chính (`running`, `streetwear`, `basketball`, `limited`) và mảng `tags` riêng cho nhãn như `new`, `bestseller`, `sale`; ảnh chưa có dùng chuỗi rỗng và hiển thị placeholder.
 - **LocalStorage**: chỉ dùng khóa khai báo trong `utils/constants.js`.
 - **Style**: dùng CSS Variables trong `styles/variables.css`, tránh hardcode màu và khoảng cách.

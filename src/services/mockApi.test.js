@@ -2330,3 +2330,190 @@ test('fake notification API yêu cầu đăng nhập, cô lập theo tài khoả
     }
   }
 });
+
+test('fake API trang chủ đếm danh mục động và chọn sản phẩm hot theo đơn hàng chưa hủy', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const homepage = await request({ method: 'GET', url: '/api/homepage' });
+    assert.equal(homepage.status, 200);
+    assert.equal(homepage.data.hero.productId, 'kinetic-nitro-x-pro-runner');
+    assert.equal(homepage.data.flashDrop, undefined);
+    assert.equal(homepage.data.newsletter.title.includes('WELCOME15'), true);
+
+    const counts = Object.fromEntries(
+      homepage.data.categories.items.map((item) => [item.category, item.productCount]),
+    );
+    assert.deepEqual(counts, { running: 9, streetwear: 11, basketball: 4, limited: 2 });
+    assert.ok(
+      homepage.data.categories.items.every(
+        (item) => item.badge === `${item.productCount} mẫu`,
+      ),
+    );
+
+    let hot = await request({ method: 'GET', url: '/api/products/hot' });
+    assert.equal(hot.status, 200);
+    assert.equal(hot.data.soldCount, 0);
+    assert.equal(hot.data.rankingBasis, 'bestseller');
+    assert.equal(hot.data.product.id, 'street-retro-classic-88');
+    assert.equal(typeof hot.data.product.stockBySize, 'object');
+
+    const rawDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    rawDb.products.push({
+      ...rawDb.products[0],
+      id: 'extra-running-shoe',
+      sku: 'EXTRA-RUN-01',
+      name: 'Extra Running Shoe',
+      category: 'running',
+      sizes: [40],
+      stockBySize: { 40: 2 },
+    });
+    rawDb.orders.push(
+      {
+        id: 'order-hot-cancelled',
+        userId: 'guest-1',
+        status: 'cancelled',
+        payment: { status: 'pending' },
+        items: [{ id: 'kinetic-phantom-velocity', size: 40, quantity: 50 }],
+      },
+      {
+        id: 'order-hot-failed-payment',
+        userId: 'guest-2',
+        status: 'pending',
+        payment: { status: 'failed' },
+        items: [{ id: 'kinetic-phantom-velocity', size: 40, quantity: 40 }],
+      },
+      {
+        id: 'order-hot-1',
+        userId: 'guest-3',
+        status: 'delivered',
+        payment: { status: 'paid' },
+        items: [
+          { id: 'air-flow-glide-90', size: 40, quantity: 3 },
+          { id: 'cyberpunk-boost-v2', size: 40, quantity: 4 },
+        ],
+      },
+      {
+        id: 'order-hot-2',
+        userId: 'guest-4',
+        status: 'pending',
+        payment: { status: 'pending' },
+        items: [{ id: 'air-flow-glide-90', size: 41, quantity: 2 }],
+      },
+    );
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(rawDb));
+
+    const updatedHomepage = await request({ method: 'GET', url: '/api/homepage' });
+    const runningCategory = updatedHomepage.data.categories.items.find(
+      (item) => item.category === 'running',
+    );
+    assert.equal(runningCategory.productCount, 10);
+    assert.equal(runningCategory.badge, '10 mẫu');
+
+    hot = await request({ method: 'GET', url: '/api/products/hot' });
+    assert.equal(hot.status, 200);
+    assert.equal(hot.data.product.id, 'air-flow-glide-90');
+    assert.equal(hot.data.soldCount, 5);
+    assert.equal(hot.data.rankingBasis, 'sales');
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('fake API newsletter chuẩn hóa email, chống trùng và lưu vào mock DB', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map([
+    ['shoe_store_mock_db', JSON.stringify({ products: [] })],
+  ]);
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const created = await request({
+      method: 'POST',
+      url: '/api/newsletter/subscriptions',
+      body: { email: '  Member@Example.COM ', source: 'homepage' },
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.data.alreadySubscribed, false);
+    assert.equal(created.data.promoCode, 'WELCOME15');
+    assert.equal(created.data.subscription.email, 'member@example.com');
+    assert.equal(created.data.subscription.source, 'homepage');
+
+    const duplicate = await request({
+      method: 'POST',
+      url: '/api/newsletter/subscriptions',
+      body: { email: 'MEMBER@example.com', source: 'footer' },
+    });
+    assert.equal(duplicate.status, 200);
+    assert.equal(duplicate.data.alreadySubscribed, true);
+    assert.equal(duplicate.data.promoCode, 'WELCOME15');
+    assert.equal(duplicate.data.subscription.id, created.data.subscription.id);
+    assert.equal(duplicate.data.subscription.source, 'homepage');
+
+    const invalidEmail = await request({
+      method: 'POST',
+      url: '/api/newsletter/subscriptions',
+      body: { email: 'khong-phai-email', source: 'homepage' },
+    });
+    assert.equal(invalidEmail.status, 422);
+
+    const invalidSource = await request({
+      method: 'POST',
+      url: '/api/newsletter/subscriptions',
+      body: { email: 'other@example.com', source: 'popup' },
+    });
+    assert.equal(invalidSource.status, 422);
+
+    const tooLongEmail = await request({
+      method: 'POST',
+      url: '/api/newsletter/subscriptions',
+      body: { email: `${'a'.repeat(250)}@example.com`, source: 'footer' },
+    });
+    assert.equal(tooLongEmail.status, 422);
+
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    assert.equal(db.newsletterSubscribers.length, 1);
+    assert.equal(db.newsletterSubscribers[0].email, 'member@example.com');
+    assert.equal(db.newsletterSubscribers[0].source, 'homepage');
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});

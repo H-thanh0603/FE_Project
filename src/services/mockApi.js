@@ -10,6 +10,7 @@
 
 import originalProducts from '../data/products.json';
 import originalBrands from '../data/brands.json';
+import originalHomepage from '../data/homepage.json';
 import { calculateDiscount, COUPONS, validateCoupon } from './couponService.js';
 import {
   SHIPPING_METHODS,
@@ -28,6 +29,7 @@ const DB_KEY = STORAGE_KEYS.MOCK_DB;
 const CATALOG_VERSION = 5;
 const RESERVATION_TTL_MS = 10 * 60 * 1000;
 const MAX_NOTIFICATIONS = 50;
+const NEWSLETTER_PROMO_CODE = 'WELCOME15';
 const DELAY_MIN = 200;
 const DELAY_MAX = 600;
 let mockOrderSeq = 0;
@@ -193,6 +195,7 @@ function initDb() {
     reviews: clone(INITIAL_REVIEWS),
     reviewsSeeded: true,
     notifications: [],
+    newsletterSubscribers: [],
     coupons: clone(COUPONS),
     couponRedemptions: [],
     users: [],
@@ -414,6 +417,10 @@ function loadDb() {
       existing.notifications = normalizedNotifications;
       migrated = true;
     }
+  }
+  if (!Array.isArray(existing.newsletterSubscribers)) {
+    existing.newsletterSubscribers = [];
+    migrated = true;
   }
   if (!Array.isArray(existing.couponRedemptions)) {
     existing.couponRedemptions = existing.orders
@@ -1416,6 +1423,108 @@ async function router(method, path, params, body, headers, db) {
   }
 
   /* ─── PRODUCTS ────────────────────────────────────────────────── */
+
+  /* ─── HOMEPAGE ────────────────────────────────────────────────── */
+
+  if (path === '/api/homepage' && method === 'GET') {
+    const homepage = clone(originalHomepage);
+    homepage.categories.items = homepage.categories.items.map((item) => {
+      const productCount = db.products.filter(
+        (product) => product?.category === item.category,
+      ).length;
+      return {
+        ...item,
+        productCount,
+        badge: `${productCount} mẫu`,
+      };
+    });
+    return json(200, homepage);
+  }
+
+  if (path === '/api/products/hot' && method === 'GET') {
+    const soldCounts = new Map();
+    for (const order of db.orders) {
+      if (
+        !order ||
+        order.status === 'cancelled' ||
+        order.payment?.status === 'failed' ||
+        !Array.isArray(order.items)
+      ) {
+        continue;
+      }
+      for (const item of order.items) {
+        if (
+          !item ||
+          typeof item.id !== 'string' ||
+          !Number.isInteger(item.quantity) ||
+          item.quantity <= 0
+        ) {
+          continue;
+        }
+        soldCounts.set(item.id, (soldCounts.get(item.id) || 0) + item.quantity);
+      }
+    }
+
+    const candidates = db.products.map((product) => ({
+      product,
+      soldCount: soldCounts.get(product.id) || 0,
+      isBestseller: product.tags?.includes('bestseller') ? 1 : 0,
+    }));
+    candidates.sort(
+      (a, b) =>
+        b.soldCount - a.soldCount ||
+        b.isBestseller - a.isBestseller ||
+        (b.product.rating ?? 0) - (a.product.rating ?? 0) ||
+        (b.product.reviews ?? 0) - (a.product.reviews ?? 0) ||
+        String(a.product.name ?? '').localeCompare(String(b.product.name ?? ''), 'vi'),
+    );
+    const top = candidates[0];
+    if (!top) return json(200, { product: null, soldCount: 0, rankingBasis: 'bestseller' });
+    return json(200, {
+      product: withInventoryStock(top.product),
+      soldCount: top.soldCount,
+      rankingBasis: top.soldCount > 0 ? 'sales' : 'bestseller',
+    });
+  }
+
+  /* ─── NEWSLETTER ──────────────────────────────────────────────── */
+
+  if (path === '/api/newsletter/subscriptions' && method === 'POST') {
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const rawSource = body?.source ?? 'homepage';
+    const source = typeof rawSource === 'string' ? rawSource.trim().toLowerCase() : '';
+    if (!email || email.length > 254 || !isEmail(email)) {
+      return error(422, 'Địa chỉ email không hợp lệ.');
+    }
+    if (!['homepage', 'footer'].includes(source)) {
+      return error(422, 'Nguồn đăng ký không hợp lệ.');
+    }
+    const existing = db.newsletterSubscribers.find(
+      (subscriber) =>
+        typeof subscriber?.email === 'string' &&
+        subscriber.email.trim().toLowerCase() === email,
+    );
+    if (existing) {
+      return json(200, {
+        subscription: clone(existing),
+        alreadySubscribed: true,
+        promoCode: NEWSLETTER_PROMO_CODE,
+      });
+    }
+    const subscription = {
+      id: `newsletter-${crypto.randomUUID()}`,
+      email,
+      source,
+      createdAt: new Date().toISOString(),
+    };
+    db.newsletterSubscribers.unshift(subscription);
+    saveDb(db);
+    return json(201, {
+      subscription: clone(subscription),
+      alreadySubscribed: false,
+      promoCode: NEWSLETTER_PROMO_CODE,
+    });
+  }
 
   if (path === '/api/products' && method === 'GET') {
     let list = clone(db.products);

@@ -5,8 +5,8 @@ import { useToast } from '../../../context/ToastContext';
 import useCatalog from '../../../hooks/useCatalog';
 import { useGetReviewsQuery } from '../../../services/reviewsApi';
 import { getProductStockMap } from '../../../services/stockService';
+import { useGetHomepageQuery } from '../../../services/homepageService';
 import formatPrice from '../../../utils/formatPrice';
-import homepage from '../../../data/homepage.json';
 import './CompareTable.css';
 
 const TAG_LABELS = {
@@ -17,10 +17,8 @@ const TAG_LABELS = {
   pro: 'Pro',
 };
 
-function getCategoryName(categoryId) {
-  return (
-    homepage.categories.items.find((item) => item.category === categoryId)?.name ?? categoryId
-  );
+function getCategoryName(categories, categoryId) {
+  return categories.find((item) => item.category === categoryId)?.name ?? categoryId;
 }
 
 function CompareRating({ productId }) {
@@ -43,6 +41,8 @@ function CompareRating({ productId }) {
 
 export default function CompareTable({ products }) {
   const { getBrandName } = useCatalog();
+  const { data: homepage } = useGetHomepageQuery();
+  const categories = homepage?.categories?.items ?? [];
   const { removeCompare } = useCompare();
   const { addItem } = useCart();
   const { showToast } = useToast();
@@ -68,7 +68,7 @@ export default function CompareTable({ products }) {
       ),
     },
     { label: 'Thương hiệu', render: (product) => getBrandName(product.brandId) },
-    { label: 'Danh mục', render: (product) => getCategoryName(product.category) },
+    { label: 'Danh mục', render: (product) => getCategoryName(categories, product.category) },
     {
       label: 'Đánh giá',
       render: (product) => <CompareRating productId={product.id} />,

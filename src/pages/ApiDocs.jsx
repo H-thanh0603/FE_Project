@@ -11,6 +11,7 @@ const API_MODULES = [
   { value: 'Auth', label: 'Auth' },
   { value: 'Địa chỉ', label: 'Địa chỉ' },
   { value: 'Sản phẩm', label: 'Sản phẩm' },
+  { value: 'Trang chủ', label: 'Trang chủ' },
   { value: 'Thương hiệu', label: 'Thương hiệu' },
   { value: 'Giỏ hàng', label: 'Giỏ hàng' },
   { value: 'Checkout', label: 'Checkout' },
@@ -19,6 +20,7 @@ const API_MODULES = [
   { value: 'Đánh giá', label: 'Đánh giá' },
   { value: 'Mã giảm giá', label: 'Mã giảm giá' },
   { value: 'Thông báo', label: 'Thông báo' },
+  { value: 'Newsletter', label: 'Newsletter' },
 ];
 const PRODUCT_ID = 'kinetic-phantom-velocity';
 const BRAND_ID = 'kinetic';
@@ -114,7 +116,15 @@ const API_EXAMPLES = [
   },
   { label: 'Sản phẩm · Danh sách', method: 'GET', path: '/api/products' },
   { label: 'Sản phẩm · Chi tiết', method: 'GET', path: `/api/products/${PRODUCT_ID}` },
+  { label: 'Sản phẩm · Hot nhất (mua nhiều / nổi bật)', method: 'GET', path: '/api/products/hot' },
   { label: 'Sản phẩm · Theo thương hiệu (brandId)', method: 'GET', path: `/api/product/${BRAND_ID}` },
+  { label: 'Trang chủ · Nội dung và số mẫu theo danh mục', method: 'GET', path: '/api/homepage' },
+  {
+    label: 'Newsletter · Đăng ký nhận mã WELCOME15',
+    method: 'POST',
+    path: '/api/newsletter/subscriptions',
+    body: { email: 'member@example.com', source: 'homepage' },
+  },
   { label: 'Sản phẩm · Tạo', method: 'POST', path: '/api/products', body: {
     id: 'api-docs-demo',
     sku: 'DEMO-001',
