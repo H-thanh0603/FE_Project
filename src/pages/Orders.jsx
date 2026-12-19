@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
-import { useNotifications } from '../context/NotificationContext';
 import Loading from '../components/common/Loading/Loading';
 import {
   ORDER_STATUS,
@@ -57,7 +56,6 @@ export default function Orders() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const { addItem } = useCart();
-  const { pushNotification } = useNotifications();
 
   const statusCounts = useMemo(() => {
     const counts = {
@@ -119,11 +117,6 @@ export default function Orders() {
       }).unwrap();
       setConfirmCancelId(null);
       setActionMessage('Đơn hàng đã được hủy');
-      pushNotification({
-        title: 'Đơn hàng đã hủy',
-        message: `Đơn ${order.id} đã được hủy.`,
-        link: `/orders/${encodeURIComponent(order.id)}`,
-      });
     } catch (err) {
       setActionMessage(err?.data?.error || 'Không thể hủy đơn hàng lúc này.');
     }

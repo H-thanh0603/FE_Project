@@ -1,24 +1,14 @@
-import { useState } from 'react';
-import homepage from '../../data/homepage.json';
-import { isEmail } from '../../utils/validators';
+import useNewsletterSubscription from '../../hooks/useNewsletterSubscription';
 
-export default function NewsletterSection() {
-  const newsletter = homepage.newsletter;
-  const [email, setEmail] = useState('');
-  const [error, setError] = useState('');
-  const [subscribed, setSubscribed] = useState(false);
-
-  const handleSubmit = (event) => {
-    event.preventDefault();
-    if (!isEmail(email)) {
-      setError('Vui lòng nhập địa chỉ email hợp lệ.');
-      return;
-    }
-    // Mô phỏng đăng ký bản tin phía frontend — chưa có backend thật
-    setError('');
-    setSubscribed(true);
-    setEmail('');
-  };
+export default function NewsletterSection({ newsletter }) {
+  const {
+    email,
+    error,
+    result,
+    isLoading,
+    handleEmailChange,
+    handleSubmit,
+  } = useNewsletterSubscription('homepage');
 
   return (
     <section className="section">
@@ -33,19 +23,29 @@ export default function NewsletterSection() {
               type="email"
               className="newsletter-input"
               placeholder={newsletter.placeholder}
+              aria-label="Địa chỉ email nhận ưu đãi"
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? 'newsletter-error' : undefined}
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => handleEmailChange(event.target.value)}
               required
             />
-            <button type="submit" className="btn btn--red">
-              {newsletter.cta}
+            <button type="submit" className="btn btn--red" disabled={isLoading}>
+              {isLoading ? 'Đang đăng ký...' : newsletter.cta}
             </button>
           </form>
 
-          {error && <p className="newsletter-success" style={{ color: '#ffdad6' }}>{error}</p>}
-          {subscribed && (
-            <p className="newsletter-success">
-              ✓ Cảm ơn bạn! Mã voucher KINETIC200 đã được gửi vào hòm thư (mô phỏng).
+          {error && (
+            <p id="newsletter-error" className="newsletter-error" role="alert">
+              {error}
+            </p>
+          )}
+          {result && (
+            <p className="newsletter-success" role="status">
+              {result.alreadySubscribed
+                ? `Email ${result.subscription?.email || ''} đã đăng ký trước đó. `
+                : '✓ Đăng ký thành công! '}
+              Mã ưu đãi của bạn: <strong>{result.promoCode}</strong>
             </p>
           )}
         </div>

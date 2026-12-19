@@ -191,6 +191,7 @@ export default function ProductDetail() {
       title: 'Đăng ký báo có hàng thành công',
       message: `Hệ thống sẽ báo qua ${restockEmail.trim()} khi ${product.name} (size ${size}) về hàng.`,
       link: `/products/${product.id}`,
+      type: 'restock',
     });
     showToast(`Đã đăng ký nhận thông báo khi size ${size} có hàng trở lại.`);
   };

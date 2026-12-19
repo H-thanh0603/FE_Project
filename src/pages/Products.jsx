@@ -10,10 +10,11 @@ import ProductSort, { VALID_SORT_VALUES } from '../components/product/ProductSor
 import Pagination from '../components/common/Pagination/Pagination';
 import SearchAutocomplete from '../components/common/SearchAutocomplete/SearchAutocomplete';
 import QuickViewModal from '../components/product/QuickViewModal/QuickViewModal';
-import homepage from '../data/homepage.json';
+import { useGetHomepageQuery } from '../services/homepageService';
 import matchesProductSearch from '../utils/matchesProductSearch';
 
 const PAGE_SIZE = 8;
+const EMPTY_CATEGORIES = [];
 
 function sanitizePriceParam(value) {
   if (!value) return '';
@@ -44,10 +45,11 @@ export default function Products() {
     isError: catalogError,
     refetch,
   } = useCatalog();
+  const { data: homepage } = useGetHomepageQuery();
   useDocumentTitle('Tất cả sản phẩm');
   const products = getProducts();
   const brands = getBrands();
-  const categories = homepage.categories.items;
+  const categories = homepage?.categories?.items ?? EMPTY_CATEGORIES;
   const categoryIds = categories.map((item) => item.category);
   const brandIds = brands.map((item) => item.id);
   const sizes = [...new Set(products.flatMap((product) => product.sizes))]

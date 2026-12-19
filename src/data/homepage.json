@@ -1,45 +1,16 @@
 {
   "hero": {
-    "eyebrow": "BỘ SƯU TẬP MÙA XUÂN 2025",
+    "eyebrow": "BỘ SƯU TẬP MỚI 2026",
     "titleLines": ["ĐỊNH HÌNH TỪNG", "BƯỚC CHẠY.", "CHINH PHỤC MỌI GIỚI HẠN."],
     "highlightLine": 1,
-    "description": "Khám phá sự vượt trội của Boost Runner & Nitro Glide 2025 với công nghệ đệm kép tiên tiến, giảm chấn tối đa cho mọi hành trình đáng nhớ.",
+    "description": "Khám phá sự vượt trội của Boost Runner & Nitro Glide 2026 với công nghệ đệm kép tiên tiến, giảm chấn tối đa cho mọi hành trình đáng nhớ.",
     "primaryCta": "Khám Phá Bộ Sưu Tập",
-    "secondaryCta": "Xem Video Trải Nghiệm",
-    "image": "/images/shoes/hero-nitro-runner.jpg",
+    "secondaryCta": "Khám Phá Công Nghệ",
     "productId": "kinetic-nitro-x-pro-runner",
-    "showcaseName": "Kinetic Nitro X Pro Runner",
-    "showcaseSubtitle": "Phản hồi động học tức thời",
-    "showcasePrice": 3250000,
-    "showcaseOldPrice": 3900000,
-    "showcaseBadges": ["NITRO RUNNER X", "SERIAL #KNT-908"],
     "stats": [
       { "value": "320g", "label": "Siêu nhẹ tối tân", "accent": true },
       { "value": "ZoomAir Pro", "label": "Hấp thụ lực 85%", "accent": false },
-      { "value": "#1 VOTE", "label": "Best Shoes 2025", "accent": "lime" }
-    ],
-    "colorways": [
-      {
-        "name": "Neon Sunset",
-        "image": "/images/shoes/hero-nitro-runner.jpg",
-        "swatch": "red",
-        "sku": "KNT-RUN-009-NS",
-        "description": "Sắc cam neon rực rỡ, bật nổi trên nền lưới trắng."
-      },
-      {
-        "name": "Carbon Stealth",
-        "image": "/images/shoes/hero-nitro-runner-carbon-stealth.jpg",
-        "swatch": "black",
-        "sku": "KNT-RUN-009-CS",
-        "description": "Tông đen/xám carbon mạnh mẽ, dễ phối cùng trang phục tối."
-      },
-      {
-        "name": "Arctic White",
-        "image": "/images/shoes/hero-nitro-runner-arctic-white.jpg",
-        "swatch": "white",
-        "sku": "KNT-RUN-009-AW",
-        "description": "Sắc trắng bạc tinh khiết, nhẹ nhàng và thanh thoát."
-      }
+      { "value": "#1 VOTE", "label": "Best Shoes 2026", "accent": "lime" }
     ]
   },
   "categories": {
@@ -52,7 +23,6 @@
         "name": "Chạy Bộ Chuyên Nghiệp",
         "subtitle": "Road Running, Marathon, Half-Distance",
         "cta": "Xem Dòng Performance",
-        "badge": "140+ Mẫu",
         "image": "/images/categories/cat-running.jpg",
         "dark": false
       },
@@ -61,7 +31,6 @@
         "name": "Phong Cách Đường Phố",
         "subtitle": "Streetwear, Retro Low, Hype Daily Wear",
         "cta": "Xem Street Style",
-        "badge": "95+ Mẫu",
         "image": "/images/categories/cat-street.jpg",
         "dark": false
       },
@@ -70,7 +39,6 @@
         "name": "Bóng Rổ Hi-Top",
         "subtitle": "Cushioning & Maximum Ankle Support",
         "cta": "Xem Giày Sân Đấu",
-        "badge": "62+ Mẫu",
         "image": "/images/categories/cat-basketball.jpg",
         "dark": false
       },
@@ -79,29 +47,19 @@
         "name": "Bộ Sưu Tập Giới Hạn",
         "subtitle": "Collabs, Rare Vault & Deadstock Drops",
         "cta": "Săn Độc Quyền",
-        "badge": "Bản Giới Hạn",
         "image": "/images/categories/cat-limited.jpg",
         "dark": true
       }
     ]
   },
-  "flashDrop": {
-    "badge": "⚡ KINETIC DROP #04",
-    "note": "MỞ BÁN CÓ HẠN • GLOBAL ALLOCATION",
-    "name": "CYBERPUNK BOOST V2",
-    "description": "Phiên bản stealth độc bản đúc vỏ carbon siêu bền, tích hợp chip NFC xác thực quyền sở hữu on-chain và đệm phản xạ năng lượng cao cấp.",
-    "countdownLabel": "Thời Gian Còn Lại Cho Đợt Đặt Trước:",
-    "durationSeconds": 214125,
-    "price": 3390000,
-    "oldPrice": 4200000,
-    "stockLabel": "Chỉ còn 24 đôi",
-    "soldLabel": "Đã đặt: 76/100 đôi",
-    "progressPercent": 76,
-    "progressNote": "Tỷ lệ giữ chỗ: 76%",
-    "cta": "Đặt Trước Ngay / Pre-Order",
-    "verifiedLabel": "AUTHENTIC NFC CHIP VERIFIED",
-    "image": "/images/shoes/drop-cyberpunk.jpg",
-    "productId": "cyberpunk-boost-v2"
+  "hotProduct": {
+    "eyebrow": "SẢN PHẨM HOT NHẤT",
+    "badge": "HOT PICK",
+    "note": "CẬP NHẬT THEO ĐƠN HÀNG",
+    "title": "Được Săn Đón Nhiều Nhất Tại KINETIC",
+    "description": "Sản phẩm nổi bật được chọn tự động từ dữ liệu bán hàng: ưu tiên sản phẩm được đặt mua nhiều nhất, sau đó đến nhãn bán chạy và đánh giá cộng đồng.",
+    "cta": "Xem Sản Phẩm",
+    "fallbackNote": "Sản phẩm nổi bật theo nhãn bán chạy và đánh giá cộng đồng."
   },
   "featured": {
     "eyebrow": "Bộ Sưu Tập Mùa Này",
@@ -111,7 +69,9 @@
       { "id": "bestseller", "label": "Bán Chạy Nhất" },
       { "id": "sale", "label": "Đang Giảm Giá" }
     ],
-    "sizeLabel": "Chọn kích cỡ:"
+    "sizeLabel": "Chọn kích cỡ:",
+    "viewAllLabel": "Xem tất cả",
+    "emptyText": "Chưa có sản phẩm trong nhóm này."
   },
   "tech": {
     "eyebrow": "Kinetic Lab Innovation",
@@ -184,7 +144,7 @@
   "community": {
     "eyebrow": "Cộng Đồng Đam Mê Sneaker",
     "title": "#KINETICSTREET VIBE",
-    "description": "Gắn thẻ @kinetic.official và hashtag #KineticStreet để xuất hiện trong Lookbook và nhận voucher 100.000₫ hàng tháng.",
+    "description": "Gắn thẻ @kinetic.official và hashtag #KineticStreet để xuất hiện trong Lookbook cộng đồng.",
     "posts": [
       { "image": "/images/community/community-1.jpg", "author": "@duy.sneakerhead", "product": "Pulse Street '88" },
       { "image": "/images/community/community-2.jpg", "author": "@linh_marathon", "product": "Nitro Runner X" },
@@ -195,8 +155,8 @@
   },
   "newsletter": {
     "badge": "ĐẶC QUYỀN THÀNH VIÊN MỚI",
-    "title": "Nhận Voucher 200.000₫ & Quyền Truy Cập Sớm Drop",
-    "description": "Đăng ký để là người đầu tiên nhận thông báo số lượng có hạn trước khi mở bán công khai 15 phút, kèm ưu đãi giảm trực tiếp cho đơn hàng đầu tiên từ 1.500.000₫.",
+    "title": "Nhận Mã WELCOME15 Giảm 15% Đơn Đầu Tiên",
+    "description": "Đăng ký email để nhận mã WELCOME15 giảm 15% cho đơn hàng đầu tiên. Hệ thống demo lưu đăng ký trong trình duyệt của bạn và không gửi email thật.",
     "placeholder": "Nhập địa chỉ email của bạn...",
     "cta": "Đăng Ký Ngay"
   }

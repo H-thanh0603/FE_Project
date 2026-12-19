@@ -1,19 +1,38 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import homepage from '../../data/homepage.json';
 import formatPrice from '../../utils/formatPrice';
+import { getProductBadge } from '../../utils/productLabels';
 
-export default function HeroSection() {
-  const hero = homepage.hero;
-  const [selectedColorway, setSelectedColorway] = useState(hero.colorways[0]);
+export default function HeroSection({ hero, product }) {
+  const colorways = product?.colorways?.length
+    ? product.colorways
+    : [{
+        name: 'Mặc định',
+        image: product?.image || '',
+        swatch: 'red',
+        description: product?.description || '',
+      }];
+  const [selectedName, setSelectedName] = useState(colorways[0].name);
   const [fading, setFading] = useState(false);
+  const fadeTimerRef = useRef(null);
+
+  useEffect(() => () => clearTimeout(fadeTimerRef.current), []);
+
+  if (!product) return null;
+
+  const selectedColorway =
+    colorways.find((colorway) => colorway.name === selectedName) || colorways[0];
+  const badge = getProductBadge(product);
+  const oldPrice = Number(product.oldPrice);
+  const hasOldPrice = Number.isFinite(oldPrice) && oldPrice > product.price;
 
   const switchColor = (colorway) => {
     if (colorway.name === selectedColorway.name) return;
 
+    clearTimeout(fadeTimerRef.current);
     setFading(true);
-    setTimeout(() => {
-      setSelectedColorway(colorway);
+    fadeTimerRef.current = setTimeout(() => {
+      setSelectedName(colorway.name);
       setFading(false);
     }, 200);
   };
@@ -43,10 +62,10 @@ export default function HeroSection() {
             <Link to="/products" className="btn btn--red">
               {hero.primaryCta}
             </Link>
-            <button type="button" className="btn btn--outline">
-              <span className="icon">play_circle</span>
+            <a href="#tech" className="btn btn--outline">
+              <span className="icon" aria-hidden="true">arrow_downward</span>
               {hero.secondaryCta}
-            </button>
+            </a>
           </div>
 
           <div className="hero-stats">
@@ -61,40 +80,44 @@ export default function HeroSection() {
 
         <div className="hero-showcase">
           <Link
-            to={`/products/${hero.productId}?color=${encodeURIComponent(selectedColorway.name)}`}
+            to={`/products/${product.id}?color=${encodeURIComponent(selectedColorway.name)}`}
             className="hero-showcase-frame"
             style={fading ? { opacity: 0.5 } : undefined}
-            aria-label={`Xem chi tiết ${hero.showcaseName} - ${selectedColorway.name}`}
+            aria-label={`Xem chi tiết ${product.name} - ${selectedColorway.name}`}
           >
-            <span className="hero-flag hero-flag--left">{hero.showcaseBadges[0]}</span>
-            <span className="hero-flag hero-flag--right">{hero.showcaseBadges[1]}</span>
+            {badge && (
+              <span className="hero-flag hero-flag--left">{badge.label}</span>
+            )}
+            <span className="hero-flag hero-flag--right">{product.sku}</span>
             <img
-              src={selectedColorway.image || hero.image}
-              alt={`${hero.showcaseName} - ${selectedColorway.name}`}
+              src={selectedColorway.image || product.image}
+              alt={`${product.name} - ${selectedColorway.name}`}
             />
             <div className="hero-float-card">
               <div className="hero-float-info">
-                <span className={`hero-float-dot hero-float-dot--${selectedColorway.swatch}`} />
+                <span className={`hero-float-dot hero-float-dot--${selectedColorway.swatch || 'red'}`} />
                 <div>
                   <div className="hero-float-name">
-                    {hero.showcaseName}
+                    {product.name}
                     <span className="hero-float-color">{selectedColorway.name}</span>
                   </div>
                   <div className="hero-float-sub">
-                    {selectedColorway.description || hero.showcaseSubtitle}
+                    {selectedColorway.description || product.description}
                   </div>
                 </div>
               </div>
               <div className="hero-float-price">
-                {formatPrice(hero.showcasePrice)}
-                <span className="hero-float-old">{formatPrice(hero.showcaseOldPrice)}</span>
+                {formatPrice(product.price)}
+                {hasOldPrice && (
+                  <span className="hero-float-old">{formatPrice(oldPrice)}</span>
+                )}
               </div>
             </div>
           </Link>
 
           <div className="colorway-row">
             <span className="colorway-label">Phối màu sẵn có:</span>
-            {hero.colorways.map((colorway) => (
+            {colorways.map((colorway) => (
               <button
                 key={colorway.name}
                 type="button"
@@ -102,7 +125,7 @@ export default function HeroSection() {
                 aria-pressed={selectedColorway.name === colorway.name}
                 onClick={() => switchColor(colorway)}
               >
-                <span className={`colorway-dot colorway-dot--${colorway.swatch}`} />
+                <span className={`colorway-dot colorway-dot--${colorway.swatch || 'red'}`} />
                 {colorway.name}
               </button>
             ))}

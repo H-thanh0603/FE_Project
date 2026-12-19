@@ -10,6 +10,7 @@
 
 import originalProducts from '../data/products.json';
 import originalBrands from '../data/brands.json';
+import originalHomepage from '../data/homepage.json';
 import { calculateDiscount, COUPONS, validateCoupon } from './couponService.js';
 import {
   SHIPPING_METHODS,
@@ -27,9 +28,19 @@ import { isEmail, isNotEmpty, isPhone } from '../utils/validators.js';
 const DB_KEY = STORAGE_KEYS.MOCK_DB;
 const CATALOG_VERSION = 5;
 const RESERVATION_TTL_MS = 10 * 60 * 1000;
+const MAX_NOTIFICATIONS = 50;
+const NEWSLETTER_PROMO_CODE = 'WELCOME15';
 const DELAY_MIN = 200;
 const DELAY_MAX = 600;
 let mockOrderSeq = 0;
+
+const ORDER_STATUS_LABELS = {
+  pending: 'Chờ xác nhận',
+  confirmed: 'Đã xác nhận',
+  shipping: 'Đang giao hàng',
+  delivered: 'Đã giao hàng',
+  cancelled: 'Đã hủy',
+};
 
 /* ─── Khởi tạo DB ────────────────────────────────────────────────── */
 
@@ -78,6 +89,56 @@ function createInventory(products) {
       ]),
     ),
   );
+}
+
+function trimUserNotifications(db, userId) {
+  const userNotifications = db.notifications.filter((item) => item.userId === userId);
+  if (userNotifications.length <= MAX_NOTIFICATIONS) return;
+  const keepIds = new Set(userNotifications.slice(0, MAX_NOTIFICATIONS).map((item) => item.id));
+  db.notifications = db.notifications.filter(
+    (item) => item.userId !== userId || keepIds.has(item.id),
+  );
+}
+
+function isValidNotificationLink(link) {
+  return (
+    typeof link === 'string' &&
+    link.startsWith('/') &&
+    !link.startsWith('//') &&
+    link.length <= 500
+  );
+}
+
+function createNotification(db, userId, payload) {
+  const createdAt =
+    typeof payload.createdAt === 'string' && !Number.isNaN(Date.parse(payload.createdAt))
+      ? new Date(payload.createdAt).toISOString()
+      : new Date().toISOString();
+  const notification = {
+    id: `noti-${crypto.randomUUID()}`,
+    userId,
+    title: String(payload.title ?? '').trim(),
+    message: String(payload.message ?? '').trim(),
+    link:
+      typeof payload.link === 'string' && payload.link.trim()
+        ? payload.link.trim()
+        : null,
+    type:
+      typeof payload.type === 'string' && payload.type.trim()
+        ? payload.type.trim()
+        : 'system',
+    read: payload.read === true,
+    createdAt,
+  };
+  db.notifications.unshift(notification);
+  trimUserNotifications(db, userId);
+  return notification;
+}
+
+function getUserNotifications(db, userId, { unreadOnly = false } = {}) {
+  return db.notifications
+    .filter((item) => item.userId === userId && (!unreadOnly || !item.read))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
 function releaseReservation(db, reservation, status, now = Date.now()) {
@@ -134,6 +195,7 @@ function initDb() {
     reviews: clone(INITIAL_REVIEWS),
     reviewsSeeded: true,
     notifications: [],
+    newsletterSubscribers: [],
     coupons: clone(COUPONS),
     couponRedemptions: [],
     users: [],
@@ -306,6 +368,60 @@ function loadDb() {
     existing.orderIdempotency = {};
     migrated = true;
   }
+  if (!Array.isArray(existing.notifications)) {
+    existing.notifications = [];
+    migrated = true;
+  } else {
+    const notificationCounts = new Map();
+    const normalizedNotifications = [];
+    let notificationsChanged = false;
+    for (const item of existing.notifications) {
+      if (
+        !item ||
+        typeof item.userId !== 'string' || !item.userId.trim() ||
+        typeof item.title !== 'string' || !item.title.trim() ||
+        typeof item.message !== 'string' || !item.message.trim() ||
+        typeof item.createdAt !== 'string' || Number.isNaN(Date.parse(item.createdAt))
+      ) {
+        notificationsChanged = true;
+        continue;
+      }
+      const count = notificationCounts.get(item.userId) ?? 0;
+      if (count >= MAX_NOTIFICATIONS) {
+        notificationsChanged = true;
+        continue;
+      }
+      notificationCounts.set(item.userId, count + 1);
+      const normalizedItem = {
+        id: typeof item.id === 'string' && item.id ? item.id : `noti-${crypto.randomUUID()}`,
+        userId: item.userId,
+        title: item.title.trim(),
+        message: item.message.trim(),
+        link:
+          typeof item.link === 'string' && item.link.trim()
+            ? item.link.trim()
+            : null,
+        type:
+          typeof item.type === 'string' && item.type.trim()
+            ? item.type.trim()
+            : 'system',
+        read: item.read === true,
+        createdAt: new Date(item.createdAt).toISOString(),
+      };
+      if (JSON.stringify(normalizedItem) !== JSON.stringify(item)) {
+        notificationsChanged = true;
+      }
+      normalizedNotifications.push(normalizedItem);
+    }
+    if (notificationsChanged) {
+      existing.notifications = normalizedNotifications;
+      migrated = true;
+    }
+  }
+  if (!Array.isArray(existing.newsletterSubscribers)) {
+    existing.newsletterSubscribers = [];
+    migrated = true;
+  }
   if (!Array.isArray(existing.couponRedemptions)) {
     existing.couponRedemptions = existing.orders
       .filter((order) => order?.userId && order.discount?.code)
@@ -433,6 +549,17 @@ async function router(method, path, params, body, headers, db) {
     result.stockBySize = Object.fromEntries(
       (result.sizes || []).map((size) => [size, getInventoryStock(result, size)]),
     );
+    const productReviews = Array.isArray(db.reviews)
+      ? db.reviews.filter(
+          (review) =>
+            review?.productId === result.id && Number.isFinite(review.rating),
+        )
+      : [];
+    const totalRating = productReviews.reduce((sum, review) => sum + review.rating, 0);
+    result.rating = productReviews.length
+      ? Math.round((totalRating / productReviews.length) * 10) / 10
+      : 0;
+    result.reviews = productReviews.length;
     return result;
   };
   const ensureProductInventory = (product, stockOverrides = null) => {
@@ -1308,8 +1435,113 @@ async function router(method, path, params, body, headers, db) {
 
   /* ─── PRODUCTS ────────────────────────────────────────────────── */
 
+  /* ─── HOMEPAGE ────────────────────────────────────────────────── */
+
+  if (path === '/api/homepage' && method === 'GET') {
+    const homepage = clone(originalHomepage);
+    homepage.categories.items = homepage.categories.items.map((item) => {
+      const productCount = db.products.filter(
+        (product) => product?.category === item.category,
+      ).length;
+      return {
+        ...item,
+        productCount,
+        badge: `${productCount} mẫu`,
+      };
+    });
+    return json(200, homepage);
+  }
+
+  if (path === '/api/products/hot' && method === 'GET') {
+    const soldCounts = new Map();
+    for (const order of db.orders) {
+      if (
+        !order ||
+        order.status === 'cancelled' ||
+        order.payment?.status === 'failed' ||
+        !Array.isArray(order.items)
+      ) {
+        continue;
+      }
+      for (const item of order.items) {
+        if (
+          !item ||
+          typeof item.id !== 'string' ||
+          !Number.isInteger(item.quantity) ||
+          item.quantity <= 0
+        ) {
+          continue;
+        }
+        soldCounts.set(item.id, (soldCounts.get(item.id) || 0) + item.quantity);
+      }
+    }
+
+    const candidates = db.products.map((product) => {
+      const enriched = withInventoryStock(product);
+      return {
+        product: enriched,
+        soldCount: soldCounts.get(product.id) || 0,
+        isBestseller: product.tags?.includes('bestseller') ? 1 : 0,
+      };
+    });
+    candidates.sort(
+      (a, b) =>
+        b.soldCount - a.soldCount ||
+        b.isBestseller - a.isBestseller ||
+        (b.product.rating ?? 0) - (a.product.rating ?? 0) ||
+        (b.product.reviews ?? 0) - (a.product.reviews ?? 0) ||
+        String(a.product.name ?? '').localeCompare(String(b.product.name ?? ''), 'vi'),
+    );
+    const top = candidates[0];
+    if (!top) return json(200, { product: null, soldCount: 0, rankingBasis: 'bestseller' });
+    return json(200, {
+      product: top.product,
+      soldCount: top.soldCount,
+      rankingBasis: top.soldCount > 0 ? 'sales' : 'bestseller',
+    });
+  }
+
+  /* ─── NEWSLETTER ──────────────────────────────────────────────── */
+
+  if (path === '/api/newsletter/subscriptions' && method === 'POST') {
+    const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const rawSource = body?.source ?? 'homepage';
+    const source = typeof rawSource === 'string' ? rawSource.trim().toLowerCase() : '';
+    if (!email || email.length > 254 || !isEmail(email)) {
+      return error(422, 'Địa chỉ email không hợp lệ.');
+    }
+    if (!['homepage', 'footer'].includes(source)) {
+      return error(422, 'Nguồn đăng ký không hợp lệ.');
+    }
+    const existing = db.newsletterSubscribers.find(
+      (subscriber) =>
+        typeof subscriber?.email === 'string' &&
+        subscriber.email.trim().toLowerCase() === email,
+    );
+    if (existing) {
+      return json(200, {
+        subscription: clone(existing),
+        alreadySubscribed: true,
+        promoCode: NEWSLETTER_PROMO_CODE,
+      });
+    }
+    const subscription = {
+      id: `newsletter-${crypto.randomUUID()}`,
+      email,
+      source,
+      createdAt: new Date().toISOString(),
+    };
+    db.newsletterSubscribers.unshift(subscription);
+    saveDb(db);
+    return json(201, {
+      subscription: clone(subscription),
+      alreadySubscribed: false,
+      promoCode: NEWSLETTER_PROMO_CODE,
+    });
+  }
+
   if (path === '/api/products' && method === 'GET') {
-    let list = clone(db.products);
+    let list = db.products.map(withInventoryStock);
     if (params.category) {
       list = list.filter((p) => p.category === params.category);
     }
@@ -1333,7 +1565,7 @@ async function router(method, path, params, body, headers, db) {
         return va < vb ? -dir : va > vb ? dir : 0;
       });
     }
-    return json(200, list.map(withInventoryStock));
+    return json(200, list);
   }
 
   const productsByBrandMatch = path.match(/^\/api\/product\/([^/]+)$/);
@@ -2061,6 +2293,15 @@ async function router(method, path, params, body, headers, db) {
       orderId: newOrder.id,
     };
     db.carts[userId] = { items: [], coupon: null };
+    const paymentFailed = newOrder.payment.status === 'failed';
+    createNotification(db, userId, {
+      title: paymentFailed ? 'Thanh toán thất bại' : 'Đặt hàng thành công',
+      message: paymentFailed
+        ? `Đơn ${newOrder.id} đã được tạo nhưng thanh toán chưa thành công.`
+        : `Đơn ${newOrder.id} đã được tạo và đang chờ xác nhận.`,
+      link: `/orders/${encodeURIComponent(newOrder.id)}`,
+      type: 'order',
+    });
     saveDb(db);
     return json(201, clone(newOrder));
   }
@@ -2127,6 +2368,20 @@ async function router(method, path, params, body, headers, db) {
       }
     } else {
       order.statusUpdatedAt = new Date().toISOString();
+      createNotification(db, userId, {
+        title: 'Cập nhật đơn hàng',
+        message: `Đơn ${order.id} đã chuyển sang "${ORDER_STATUS_LABELS[nextStatus] ?? nextStatus}".`,
+        link: `/orders/${encodeURIComponent(order.id)}`,
+        type: 'order',
+      });
+    }
+    if (isCancellation) {
+      createNotification(db, userId, {
+        title: 'Đơn hàng đã hủy',
+        message: `Đơn ${order.id} đã được hủy.`,
+        link: `/orders/${encodeURIComponent(order.id)}`,
+        type: 'order',
+      });
     }
     saveDb(db);
     return json(200, clone(order));
@@ -2155,6 +2410,12 @@ async function router(method, path, params, body, headers, db) {
       reason,
       requestedAt: new Date().toISOString(),
     };
+    createNotification(db, auth.userId, {
+      title: 'Đã gửi yêu cầu trả hàng',
+      message: `Yêu cầu trả hàng cho đơn ${order.id} đang chờ duyệt.`,
+      link: `/orders/${encodeURIComponent(order.id)}`,
+      type: 'order',
+    });
     saveDb(db);
     return json(201, clone(order));
   }
@@ -2231,20 +2492,163 @@ async function router(method, path, params, body, headers, db) {
   /* ─── NOTIFICATIONS ────────────────────────────────────────────── */
 
   if (path === '/api/notifications' && method === 'GET') {
-    return json(200, clone(db.notifications));
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    const unreadOnly = params.unread === 'true' || params.unread === '1';
+    return json(200, clone(getUserNotifications(db, userId, { unreadOnly })));
   }
 
   if (path === '/api/notifications' && method === 'POST') {
-    if (!body || !body.message) return error(422, 'Thiếu nội dung thông báo.');
-    const notif = {
-      id: 'notif-' + Date.now(),
-      ...clone(body),
-      read: false,
-      createdAt: new Date().toISOString(),
-    };
-    db.notifications.unshift(notif);
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    const title = typeof body?.title === 'string' ? body.title.trim() : '';
+    const message = typeof body?.message === 'string' ? body.message.trim() : '';
+    if (!title || !message) {
+      return error(422, 'Tiêu đề và nội dung thông báo là bắt buộc.');
+    }
+    if (title.length > 120 || message.length > 500) {
+      return error(422, 'Tiêu đề tối đa 120 ký tự và nội dung tối đa 500 ký tự.');
+    }
+    const rawLink = body?.link;
+    if (rawLink !== undefined && rawLink !== null && typeof rawLink !== 'string') {
+      return error(422, 'Liên kết thông báo không hợp lệ.');
+    }
+    const link = typeof rawLink === 'string' && rawLink.trim() ? rawLink.trim() : null;
+    if (link && !isValidNotificationLink(link)) {
+      return error(422, 'Liên kết thông báo phải là đường dẫn nội bộ bắt đầu bằng "/".');
+    }
+    if (
+      body?.type !== undefined &&
+      body?.type !== null &&
+      (typeof body.type !== 'string' || body.type.trim().length > 50)
+    ) {
+      return error(422, 'Loại thông báo không hợp lệ.');
+    }
+    const notification = createNotification(db, userId, {
+      title,
+      message,
+      link,
+      type: body.type,
+    });
     saveDb(db);
-    return json(201, notif);
+    return json(201, clone(notification));
+  }
+
+  if (path === '/api/notifications/import' && method === 'POST') {
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    if (!Array.isArray(body?.notifications) || body.notifications.length === 0) {
+      return error(422, 'Danh sách thông báo cần nhập không hợp lệ.');
+    }
+    if (body.notifications.length > MAX_NOTIFICATIONS) {
+      return error(422, `Chỉ được nhập tối đa ${MAX_NOTIFICATIONS} thông báo mỗi lần.`);
+    }
+    const normalized = [];
+    for (const item of body.notifications) {
+      const title = typeof item?.title === 'string' ? item.title.trim() : '';
+      const message = typeof item?.message === 'string' ? item.message.trim() : '';
+      if (!title || !message || title.length > 120 || message.length > 500) {
+        return error(422, 'Một thông báo cần nhập không hợp lệ.');
+      }
+      if (item.link !== undefined && item.link !== null && typeof item.link !== 'string') {
+        return error(422, 'Liên kết thông báo cần nhập không hợp lệ.');
+      }
+      const link = typeof item.link === 'string' && item.link.trim() ? item.link.trim() : null;
+      if (link && !isValidNotificationLink(link)) {
+        return error(422, 'Liên kết thông báo cần nhập phải là đường dẫn nội bộ.');
+      }
+      if (
+        item.type !== undefined &&
+        item.type !== null &&
+        (typeof item.type !== 'string' || item.type.trim().length > 50)
+      ) {
+        return error(422, 'Loại thông báo cần nhập không hợp lệ.');
+      }
+      normalized.push({
+        title,
+        message,
+        link,
+        type: typeof item.type === 'string' ? item.type : 'legacy',
+        read: item.read === true,
+        createdAt: item.createdAt,
+      });
+    }
+    for (const item of [...normalized].reverse()) {
+      createNotification(db, userId, item);
+    }
+    saveDb(db);
+    return json(201, {
+      imported: normalized.length,
+      notifications: clone(getUserNotifications(db, userId)),
+    });
+  }
+
+  if (path === '/api/notifications/read-all' && method === 'PATCH') {
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    let updated = 0;
+    for (const item of db.notifications) {
+      if (item.userId === userId && !item.read) {
+        item.read = true;
+        updated += 1;
+      }
+    }
+    if (updated) saveDb(db);
+    return json(200, {
+      updated,
+      unreadCount: 0,
+      notifications: clone(getUserNotifications(db, userId)),
+    });
+  }
+
+  const notificationReadMatch = path.match(/^\/api\/notifications\/([^/]+)\/read$/);
+  if (notificationReadMatch && method === 'PATCH') {
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    let notificationId;
+    try {
+      notificationId = decodeURIComponent(notificationReadMatch[1]);
+    } catch {
+      return error(400, 'ID thông báo không hợp lệ.');
+    }
+    const notification = db.notifications.find(
+      (item) => item.id === notificationId && item.userId === userId,
+    );
+    if (!notification) return error(404, 'Không tìm thấy thông báo.');
+    if (!notification.read) {
+      notification.read = true;
+      saveDb(db);
+    }
+    return json(200, clone(notification));
+  }
+
+  if (path === '/api/notifications' && method === 'DELETE') {
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    const before = db.notifications.length;
+    db.notifications = db.notifications.filter((item) => item.userId !== userId);
+    const deleted = before - db.notifications.length;
+    if (deleted) saveDb(db);
+    return json(200, { deleted: true, count: deleted });
+  }
+
+  const notificationMatch = path.match(/^\/api\/notifications\/([^/]+)$/);
+  if (notificationMatch && method === 'DELETE') {
+    const { userId, response: authError } = getAuthenticatedOwner();
+    if (authError) return authError;
+    let notificationId;
+    try {
+      notificationId = decodeURIComponent(notificationMatch[1]);
+    } catch {
+      return error(400, 'ID thông báo không hợp lệ.');
+    }
+    const index = db.notifications.findIndex(
+      (item) => item.id === notificationId && item.userId === userId,
+    );
+    if (index < 0) return error(404, 'Không tìm thấy thông báo.');
+    db.notifications.splice(index, 1);
+    saveDb(db);
+    return json(200, { deleted: true, id: notificationId });
   }
 
   /* ─── 404 ──────────────────────────────────────────────────────── */

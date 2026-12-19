@@ -1,4 +1,5 @@
 import { configureStore } from '@reduxjs/toolkit';
+import { setupListeners } from '@reduxjs/toolkit/query';
 import cartReducer, { cartActions } from './cartSlice.js';
 import { catalogApi } from '../services/productService.js';
 
@@ -7,6 +8,8 @@ export const store = configureStore({
   middleware: (getDefaultMiddleware) => getDefaultMiddleware().concat(catalogApi.middleware),
   preloadedState: { cart: { items: [], coupon: null, isDrawerOpen: false, pendingRemovals: [] } },
 });
+
+setupListeners(store.dispatch);
 
 let activeCartOwner = null;
 

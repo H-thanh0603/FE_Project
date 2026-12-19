@@ -11,6 +11,7 @@ const API_MODULES = [
   { value: 'Auth', label: 'Auth' },
   { value: 'Địa chỉ', label: 'Địa chỉ' },
   { value: 'Sản phẩm', label: 'Sản phẩm' },
+  { value: 'Trang chủ', label: 'Trang chủ' },
   { value: 'Thương hiệu', label: 'Thương hiệu' },
   { value: 'Giỏ hàng', label: 'Giỏ hàng' },
   { value: 'Checkout', label: 'Checkout' },
@@ -19,12 +20,14 @@ const API_MODULES = [
   { value: 'Đánh giá', label: 'Đánh giá' },
   { value: 'Mã giảm giá', label: 'Mã giảm giá' },
   { value: 'Thông báo', label: 'Thông báo' },
+  { value: 'Newsletter', label: 'Newsletter' },
 ];
 const PRODUCT_ID = 'kinetic-phantom-velocity';
 const BRAND_ID = 'kinetic';
 const ADDRESS_ID = 'replace-with-address-id';
 const CART_LINE_ID = 'replace-with-cart-line-id';
 const RESERVATION_ID = 'replace-with-reservation-id';
+const NOTIFICATION_ID = 'replace-with-notification-id';
 
 const API_EXAMPLES = [
   { label: 'Users · Danh sách tài khoản', method: 'GET', path: '/api/users' },
@@ -113,7 +116,15 @@ const API_EXAMPLES = [
   },
   { label: 'Sản phẩm · Danh sách', method: 'GET', path: '/api/products' },
   { label: 'Sản phẩm · Chi tiết', method: 'GET', path: `/api/products/${PRODUCT_ID}` },
+  { label: 'Sản phẩm · Hot nhất (mua nhiều / nổi bật)', method: 'GET', path: '/api/products/hot' },
   { label: 'Sản phẩm · Theo thương hiệu (brandId)', method: 'GET', path: `/api/product/${BRAND_ID}` },
+  { label: 'Trang chủ · Nội dung và số mẫu theo danh mục', method: 'GET', path: '/api/homepage' },
+  {
+    label: 'Newsletter · Đăng ký nhận mã WELCOME15',
+    method: 'POST',
+    path: '/api/newsletter/subscriptions',
+    body: { email: 'member@example.com', source: 'homepage' },
+  },
   { label: 'Sản phẩm · Tạo', method: 'POST', path: '/api/products', body: {
     id: 'api-docs-demo',
     sku: 'DEMO-001',
@@ -280,12 +291,68 @@ const API_EXAMPLES = [
     auth: true,
     body: { code: 'WELCOME10', subtotal: 1000000 },
   },
-  { label: 'Thông báo · Danh sách', method: 'GET', path: '/api/notifications' },
+  {
+    label: 'Thông báo · Danh sách',
+    method: 'GET',
+    path: '/api/notifications',
+    auth: true,
+  },
+  {
+    label: 'Thông báo · Chỉ chưa đọc',
+    method: 'GET',
+    path: '/api/notifications?unread=true',
+    auth: true,
+  },
   {
     label: 'Thông báo · Tạo',
     method: 'POST',
     path: '/api/notifications',
-    body: { title: 'Thông báo mới', message: 'Nội dung thông báo.' },
+    auth: true,
+    body: {
+      title: 'Thông báo mới',
+      message: 'Nội dung thông báo.',
+      link: '/orders/replace-with-order-id',
+      type: 'system',
+    },
+  },
+  {
+    label: 'Thông báo · Nhập dữ liệu cũ',
+    method: 'POST',
+    path: '/api/notifications/import',
+    auth: true,
+    body: {
+      notifications: [{
+        title: 'Thông báo cũ',
+        message: 'Nội dung thông báo cũ.',
+        link: null,
+        type: 'legacy',
+        read: false,
+      }],
+    },
+  },
+  {
+    label: 'Thông báo · Đánh dấu đã đọc',
+    method: 'PATCH',
+    path: `/api/notifications/${NOTIFICATION_ID}/read`,
+    auth: true,
+  },
+  {
+    label: 'Thông báo · Đánh dấu tất cả đã đọc',
+    method: 'PATCH',
+    path: '/api/notifications/read-all',
+    auth: true,
+  },
+  {
+    label: 'Thông báo · Xóa một thông báo',
+    method: 'DELETE',
+    path: `/api/notifications/${NOTIFICATION_ID}`,
+    auth: true,
+  },
+  {
+    label: 'Thông báo · Xóa tất cả',
+    method: 'DELETE',
+    path: '/api/notifications',
+    auth: true,
   },
 ];
 

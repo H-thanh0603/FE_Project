@@ -1,9 +1,6 @@
 import { Link } from 'react-router-dom';
-import homepage from '../../data/homepage.json';
 
-export default function CategorySection() {
-  const { categories } = homepage;
-
+export default function CategorySection({ categories }) {
   return (
     <section className="section section--subtle">
       <div className="container">
@@ -18,7 +15,7 @@ export default function CategorySection() {
         <div className="category-grid">
           {categories.items.map((item) => (
             <Link
-              key={item.name}
+              key={item.category}
               to={`/products?category=${item.category}`}
               className={`category-card${item.dark ? ' category-card--dark' : ''}`}
             >
@@ -35,7 +32,7 @@ export default function CategorySection() {
                 </div>
                 <div className="category-cta">
                   <span>{item.cta}</span>
-                  <span className="icon">arrow_forward</span>
+                  <span className="icon" aria-hidden="true">arrow_forward</span>
                 </div>
               </div>
             </Link>
