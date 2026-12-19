@@ -26,8 +26,13 @@ function makeStore(t) {
 
 test('gọi GET và POST đánh giá sản phẩm qua Fetch và làm mới cache theo productId', async (t) => {
   const list = [];
+  let productFetches = 0;
   t.mock.method(globalThis, 'fetch', async (request) => {
     const url = new URL(request.url);
+    if (request.method === 'GET' && url.pathname === '/api/products') {
+      productFetches += 1;
+      return Response.json([]);
+    }
     if (request.method === 'GET' && url.pathname === '/api/reviews') {
       const pid = url.searchParams.get('productId');
       return Response.json(list.filter((r) => r.productId === pid));
@@ -43,7 +48,10 @@ test('gọi GET và POST đánh giá sản phẩm qua Fetch và làm mới cache
 
   const store = makeStore(t);
   const sub = store.dispatch(reviewsApi.endpoints.getReviews.initiate('shoe-1'));
+  const productsSub = store.dispatch(catalogApi.endpoints.getProducts.initiate());
   assert.deepEqual(await sub.unwrap(), []);
+  assert.deepEqual(await productsSub.unwrap(), []);
+  assert.equal(productFetches, 1);
 
   await store.dispatch(reviewsApi.endpoints.addReview.initiate({
     productId: 'shoe-1',
@@ -52,11 +60,20 @@ test('gọi GET và POST đánh giá sản phẩm qua Fetch và làm mới cache
     comment: 'Êm chân',
   })).unwrap();
 
-  await new Promise((r) => setTimeout(r, 20));
+  const startedAt = Date.now();
+  while (
+    (productFetches < 2 ||
+      reviewsApi.endpoints.getReviews.select('shoe-1')(store.getState()).data?.length !== 1) &&
+    Date.now() - startedAt < 1000
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  assert.equal(productFetches, 2);
   const cached = reviewsApi.endpoints.getReviews.select('shoe-1')(store.getState()).data;
   assert.equal(cached.length, 1);
   assert.equal(cached[0].comment, 'Êm chân');
   sub.unsubscribe();
+  productsSub.unsubscribe();
 });
 
 test('gọi GET danh sách mã và POST kiểm tra mã giảm giá qua Fetch', async (t) => {

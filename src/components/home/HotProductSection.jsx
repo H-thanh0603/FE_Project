@@ -32,22 +32,22 @@ export default function HotProductSection({ content, hot }) {
             <div className="hot-product-card">
               <h3 className="hot-product-name">{product.name}</h3>
               <div className="hot-product-meta">
-                {product.rating ? (
+                {product.reviews > 0 ? (
                   <span className="hot-product-rating">
                     <span className="icon icon--fill" aria-hidden="true">star</span>
                     {product.rating}
                     <span className="hot-product-reviews">({product.reviews} đánh giá)</span>
                   </span>
-                ) : null}
+                ) : (
+                  <span className="hot-product-no-reviews">Chưa có đánh giá</span>
+                )}
                 <span className={`hot-product-stock${totalStock > 0 ? ' hot-product-stock--available' : ''}`}>
                   {totalStock > 0 ? `Còn ${totalStock} đôi` : 'Tạm hết hàng'}
                 </span>
               </div>
-              <p className="hot-product-reason">
-                {hasSales
-                  ? `${hot.soldCount} ${content.salesNote}`
-                  : content.fallbackNote}
-              </p>
+              {!hasSales && (
+                <p className="hot-product-reason">{content.fallbackNote}</p>
+              )}
             </div>
 
             <div className="hot-product-actions">

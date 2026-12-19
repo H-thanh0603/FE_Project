@@ -536,6 +536,11 @@
   font-weight: 400;
 }
 
+.hot-product-no-reviews {
+  color: #dee3ec;
+  font-size: 0.82rem;
+}
+
 .hot-product-stock {
   display: inline-flex;
   align-items: center;

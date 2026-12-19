@@ -549,6 +549,17 @@ async function router(method, path, params, body, headers, db) {
     result.stockBySize = Object.fromEntries(
       (result.sizes || []).map((size) => [size, getInventoryStock(result, size)]),
     );
+    const productReviews = Array.isArray(db.reviews)
+      ? db.reviews.filter(
+          (review) =>
+            review?.productId === result.id && Number.isFinite(review.rating),
+        )
+      : [];
+    const totalRating = productReviews.reduce((sum, review) => sum + review.rating, 0);
+    result.rating = productReviews.length
+      ? Math.round((totalRating / productReviews.length) * 10) / 10
+      : 0;
+    result.reviews = productReviews.length;
     return result;
   };
   const ensureProductInventory = (product, stockOverrides = null) => {
@@ -1465,11 +1476,14 @@ async function router(method, path, params, body, headers, db) {
       }
     }
 
-    const candidates = db.products.map((product) => ({
-      product,
-      soldCount: soldCounts.get(product.id) || 0,
-      isBestseller: product.tags?.includes('bestseller') ? 1 : 0,
-    }));
+    const candidates = db.products.map((product) => {
+      const enriched = withInventoryStock(product);
+      return {
+        product: enriched,
+        soldCount: soldCounts.get(product.id) || 0,
+        isBestseller: product.tags?.includes('bestseller') ? 1 : 0,
+      };
+    });
     candidates.sort(
       (a, b) =>
         b.soldCount - a.soldCount ||
@@ -1481,7 +1495,7 @@ async function router(method, path, params, body, headers, db) {
     const top = candidates[0];
     if (!top) return json(200, { product: null, soldCount: 0, rankingBasis: 'bestseller' });
     return json(200, {
-      product: withInventoryStock(top.product),
+      product: top.product,
       soldCount: top.soldCount,
       rankingBasis: top.soldCount > 0 ? 'sales' : 'bestseller',
     });
@@ -1527,7 +1541,7 @@ async function router(method, path, params, body, headers, db) {
   }
 
   if (path === '/api/products' && method === 'GET') {
-    let list = clone(db.products);
+    let list = db.products.map(withInventoryStock);
     if (params.category) {
       list = list.filter((p) => p.category === params.category);
     }
@@ -1551,7 +1565,7 @@ async function router(method, path, params, body, headers, db) {
         return va < vb ? -dir : va > vb ? dir : 0;
       });
     }
-    return json(200, list.map(withInventoryStock));
+    return json(200, list);
   }
 
   const productsByBrandMatch = path.match(/^\/api\/product\/([^/]+)$/);

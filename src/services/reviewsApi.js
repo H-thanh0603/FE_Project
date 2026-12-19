@@ -12,7 +12,10 @@ export const reviewsApi = catalogApi.injectEndpoints({
         method: 'POST',
         body,
       }),
-      invalidatesTags: (_result, _error, { productId }) => [{ type: 'Review', id: productId }],
+      invalidatesTags: (_result, _error, { productId }) => [
+        { type: 'Review', id: productId },
+        'Products',
+      ],
     }),
   }),
 });

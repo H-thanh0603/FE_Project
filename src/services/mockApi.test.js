@@ -2370,7 +2370,9 @@ test('fake API trang chủ đếm danh mục động và chọn sản phẩm hot
     assert.equal(hot.status, 200);
     assert.equal(hot.data.soldCount, 0);
     assert.equal(hot.data.rankingBasis, 'bestseller');
-    assert.equal(hot.data.product.id, 'street-retro-classic-88');
+    assert.equal(hot.data.product.id, 'kinetic-phantom-velocity');
+    assert.equal(hot.data.product.rating, 5);
+    assert.equal(hot.data.product.reviews, 2);
     assert.equal(typeof hot.data.product.stockBySize, 'object');
 
     const rawDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
@@ -2382,6 +2384,14 @@ test('fake API trang chủ đếm danh mục động và chọn sản phẩm hot
       category: 'running',
       sizes: [40],
       stockBySize: { 40: 2 },
+    });
+    rawDb.reviews.push({
+      id: 'review-hot-extra',
+      productId: 'air-flow-glide-90',
+      author: 'Khách kiểm thử',
+      rating: 5,
+      comment: 'Đánh giá mới cập nhật điểm trung bình.',
+      date: '19/12/2026',
     });
     rawDb.orders.push(
       {
@@ -2430,6 +2440,18 @@ test('fake API trang chủ đếm danh mục động và chọn sản phẩm hot
     assert.equal(hot.data.product.id, 'air-flow-glide-90');
     assert.equal(hot.data.soldCount, 5);
     assert.equal(hot.data.rankingBasis, 'sales');
+    assert.equal(hot.data.product.rating, 4.7);
+    assert.equal(hot.data.product.reviews, 3);
+
+    const reviews = await request({
+      method: 'GET',
+      url: '/api/reviews?productId=air-flow-glide-90',
+    });
+    assert.equal(reviews.status, 200);
+    assert.equal(reviews.data.length, hot.data.product.reviews);
+    const averageRating = reviews.data.reduce((sum, review) => sum + review.rating, 0) /
+      reviews.data.length;
+    assert.equal(hot.data.product.rating, Math.round(averageRating * 10) / 10);
   } finally {
     await vite.close();
     if (previousLocalStorage) {
