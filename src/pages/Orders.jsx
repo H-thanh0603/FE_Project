@@ -3,9 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useCart } from '../context/CartContext';
 import { useNotifications } from '../context/NotificationContext';
-import useCatalog from '../hooks/useCatalog';
 import Loading from '../components/common/Loading/Loading';
-import { restoreStockForItems } from '../services/stockService';
 import {
   ORDER_STATUS,
   canCancelOrder,
@@ -52,7 +50,7 @@ export default function Orders() {
     isLoading,
     isError,
     refetch,
-  } = useGetOrdersQuery(ownerId, { skip: !ownerId });
+  } = useGetOrdersQuery(undefined, { skip: !ownerId });
   const [updateOrderStatus, { isLoading: isUpdating }] = useUpdateOrderStatusMutation();
   const [confirmCancelId, setConfirmCancelId] = useState(null);
   const [actionMessage, setActionMessage] = useState('');
@@ -60,7 +58,6 @@ export default function Orders() {
   const [searchQuery, setSearchQuery] = useState('');
   const { addItem } = useCart();
   const { pushNotification } = useNotifications();
-  const { getProductById } = useCatalog();
 
   const statusCounts = useMemo(() => {
     const counts = {
@@ -99,43 +96,36 @@ export default function Orders() {
     setSearchQuery('');
   };
 
-  const handleCancel = async (order) => {
-    try {
-      const updated = await updateOrderStatus({
-        id: order.id,
-        status: ORDER_STATUS.CANCELLED,
-        userId: ownerId,
-      }).unwrap();
-      restoreStockForItems(updated.items, getProductById);
-      setConfirmCancelId(null);
-      setActionMessage(`Đã hủy đơn ${order.id} và hoàn lại tồn kho (mô phỏng).`);
-      pushNotification({
-        title: 'Đơn hàng đã hủy',
-        message: `Đơn ${order.id} đã được hủy (mô phỏng).`,
-        link: `/orders/${encodeURIComponent(order.id)}`,
-      });
-    } catch (err) {
-      setActionMessage(err?.data?.error || 'Không thể hủy đơn hàng lúc này.');
-    }
-  };
-
   const handleAdvanceStatus = async (order) => {
     const nextStatus = getNextOrderStatus(order);
     if (!nextStatus) return;
     try {
-      const updated = await updateOrderStatus({
+      await updateOrderStatus({
         id: order.id,
         status: nextStatus,
-        userId: ownerId,
+        developmentTransition: true,
       }).unwrap();
-      setActionMessage(`Trạng thái đơn ${order.id} đã được cập nhật (mô phỏng).`);
+      setActionMessage(`Đơn ${order.id} đã chuyển sang "${getStatusLabel(nextStatus)}".`);
+    } catch (err) {
+      setActionMessage(err?.data?.error || 'Không thể cập nhật trạng thái đơn hàng.');
+    }
+  };
+
+  const handleCancel = async (order) => {
+    try {
+      await updateOrderStatus({
+        id: order.id,
+        status: ORDER_STATUS.CANCELLED,
+      }).unwrap();
+      setConfirmCancelId(null);
+      setActionMessage('Đơn hàng đã được hủy');
       pushNotification({
-        title: 'Cập nhật đơn hàng',
-        message: `Đơn ${order.id} chuyển sang "${getStatusLabel(updated.status)}".`,
+        title: 'Đơn hàng đã hủy',
+        message: `Đơn ${order.id} đã được hủy.`,
         link: `/orders/${encodeURIComponent(order.id)}`,
       });
     } catch (err) {
-      setActionMessage(err?.data?.error || 'Không thể cập nhật trạng thái đơn hàng.');
+      setActionMessage(err?.data?.error || 'Không thể hủy đơn hàng lúc này.');
     }
   };
 
@@ -262,14 +252,14 @@ export default function Orders() {
                       </p>
                     )}
                     {order.payment && (
-                      <p>Thanh toán: {order.payment.name} (mô phỏng)</p>
+                      <p>Thanh toán: {order.payment.name}</p>
                     )}
                     <div className="order-card-foot">
                       <span>{order.items.length} sản phẩm</span>
                       <span className="order-card-total">{formatPrice(order.total)}</span>
                     </div>
                     <p className="order-card-status">
-                      Trạng thái: {getStatusLabel(getOrderStatusKey(order))} (mô phỏng)
+                      Trạng thái: {getStatusLabel(getOrderStatusKey(order))}
                     </p>
                     <Link to={`/orders/${encodeURIComponent(order.id)}`} className="order-detail-link">
                       Xem chi tiết đơn hàng
@@ -283,7 +273,7 @@ export default function Orders() {
                       >
                         Mua lại
                       </button>
-                      {getNextOrderStatus(order) && (
+                      {import.meta.env.DEV && getNextOrderStatus(order) && (
                         <button
                           type="button"
                           className="btn btn--outline"

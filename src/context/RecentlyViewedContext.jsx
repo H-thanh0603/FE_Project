@@ -1,14 +1,15 @@
 import { createContext, useCallback, useContext, useMemo } from 'react';
-import useLocalStorage from '../hooks/useLocalStorage';
+import useAccountStorage from '../hooks/useAccountStorage';
 import { STORAGE_KEYS } from '../utils/constants';
 
 const RecentlyViewedContext = createContext(null);
 const MAX_RECENTLY_VIEWED = 8;
+const EMPTY_PRODUCT_IDS = [];
 
 export function RecentlyViewedProvider({ children }) {
-  const [productIds, setProductIds] = useLocalStorage(
+  const [productIds, setProductIds] = useAccountStorage(
     STORAGE_KEYS.RECENTLY_VIEWED,
-    [],
+    EMPTY_PRODUCT_IDS,
   );
 
   const recordView = useCallback((productId) => {

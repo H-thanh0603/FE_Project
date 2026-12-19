@@ -1,5 +1,3 @@
-import { STORAGE_KEYS } from '../utils/constants.js';
-
 /** Dữ liệu đánh giá mẫu khởi tạo ban đầu cho các sản phẩm */
 export const INITIAL_REVIEWS = [
   {
@@ -43,44 +41,3 @@ export const INITIAL_REVIEWS = [
     comment: 'Bám đường ướt cực tốt, chạy trời mưa không lo trơn trượt.',
   },
 ];
-
-function getStoredReviews() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEYS.REVIEWS);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveStoredReviews(reviews) {
-  try {
-    localStorage.setItem(STORAGE_KEYS.REVIEWS, JSON.stringify(reviews));
-  } catch (err) {
-    console.error('Lỗi lưu đánh giá:', err);
-  }
-}
-
-/** Lấy danh sách đánh giá của một sản phẩm */
-export function getProductReviews(productId) {
-  const custom = getStoredReviews().filter((r) => r.productId === productId);
-  const initial = INITIAL_REVIEWS.filter((r) => r.productId === productId);
-  return [...custom, ...initial];
-}
-
-/** Thêm đánh giá mới từ người dùng */
-export function addProductReview({ productId, author, rating, comment }) {
-  const current = getStoredReviews();
-  const newReview = {
-    id: `rev-custom-${Date.now()}`,
-    productId,
-    author: author.trim() || 'Khách hàng',
-    rating: Number(rating) || 5,
-    date: new Date().toLocaleDateString('vi-VN'),
-    comment: comment.trim(),
-  };
-
-  const updated = [newReview, ...current];
-  saveStoredReviews(updated);
-  return newReview;
-}

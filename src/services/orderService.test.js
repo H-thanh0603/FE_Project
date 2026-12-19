@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  advanceOrderStatus,
+  canCancelOrder,
   cancelOrder,
   getOrderById,
   getOrders,
@@ -25,10 +25,15 @@ test('đơn hàng được tách riêng theo tài khoản và chặn thao tác c
 
   assert.deepEqual(getOrders('user-a').map((o) => o.id), [orderA.id]);
   assert.deepEqual(getOrders('user-b').map((o) => o.id), [orderB.id]);
+  assert.deepEqual(getOrders(), []);
   assert.equal(getOrderById(orderA.id, 'user-b'), null);
+  assert.equal(getOrderById(orderA.id), null);
   assert.equal(cancelOrder(orderA.id, 'user-b').ok, false);
-  assert.equal(advanceOrderStatus(orderA.id, 'user-b').ok, false);
+  assert.equal(cancelOrder(orderA.id).ok, false);
 
   assert.equal(cancelOrder(orderA.id, 'user-a').ok, true);
   assert.equal(getOrderById(orderA.id, 'user-a').status, 'cancelled');
+  assert.equal(canCancelOrder({ status: 'confirmed' }), false);
+  assert.equal(canCancelOrder({ status: 'pending' }), true);
+  assert.throws(() => saveOrder({ status: 'pending' }), /Cần xác định tài khoản/);
 });

@@ -119,6 +119,340 @@ test('nâng cấp mock catalog cũ và khôi phục sản phẩm bị thiếu', 
   }
 });
 
+test('fake coupon API enforces expiry, total quota, one use per user and first-order eligibility', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const createUser = async (name, email) => {
+      const registration = await request({
+        method: 'POST',
+        url: '/api/auth/register',
+        body: { name, email, phone: '0987654321', password: 'password123' },
+      });
+      const login = await request({
+        method: 'POST',
+        url: '/api/auth/login',
+        body: { email, password: 'password123' },
+      });
+      return {
+        id: registration.data.id,
+        headers: { authorization: `Bearer ${login.data.token}` },
+      };
+    };
+    const firstUser = await createUser('Coupon Owner', 'coupon-owner@example.com');
+    const secondUser = await createUser('Second Owner', 'second-owner@example.com');
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    const productId = 'kinetic-phantom-velocity';
+    const product = db.products.find((entry) => entry.id === productId);
+    product.stockBySize = { 40: 10 };
+    db.inventory[`${productId}:40`] = 10;
+    db.coupons.find((coupon) => coupon.code === 'WELCOME10').usageLimit = 1;
+    db.coupons.find((coupon) => coupon.code === 'KINETIC200').minSubtotal = 0;
+    const expiredCoupon = db.coupons.find((coupon) => coupon.code === 'SUMMER15');
+    expiredCoupon.minSubtotal = 0;
+    expiredCoupon.expiresAt = '2020-01-01T00:00:00.000Z';
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(db));
+
+    const unauthenticatedValidation = await request({
+      method: 'POST',
+      url: '/api/coupons/validate',
+      body: { code: 'WELCOME10', subtotal: product.price },
+    });
+    assert.equal(unauthenticatedValidation.status, 401);
+
+    const listedCoupons = await request({ method: 'GET', url: '/api/coupons' });
+    assert.equal(listedCoupons.data.find((coupon) => coupon.code === 'WELCOME10').remainingUses, 1);
+    const authenticatedValidation = await request({
+      method: 'POST',
+      url: '/api/coupons/validate',
+      headers: firstUser.headers,
+      body: { code: 'WELCOME10', subtotal: product.price },
+    });
+    assert.equal(authenticatedValidation.status, 200);
+    assert.equal(authenticatedValidation.data.coupon.code, 'WELCOME10');
+
+    const addItem = (user) => request({
+      method: 'POST',
+      url: '/api/cart/items',
+      headers: user.headers,
+      body: { productId, size: 40, quantity: 1 },
+    });
+    const applyCoupon = (user, code) => request({
+      method: 'POST',
+      url: '/api/cart/coupon',
+      headers: user.headers,
+      body: { code },
+    });
+    const placeOrder = async (user, code) => {
+      const key = `coupon-checkout-${user.id}-${code}`;
+      const quote = await request({
+        method: 'GET',
+        url: '/api/checkout/quote?shippingId=standard',
+        headers: user.headers,
+      });
+      assert.equal(quote.status, 200);
+      const reservation = await request({
+        method: 'POST',
+        url: '/api/inventory/reservations',
+        headers: { ...user.headers, 'idempotency-key': `${key}-reserve` },
+        body: { shippingId: 'standard', quoteFingerprint: quote.data.fingerprint },
+      });
+      assert.equal(reservation.status, 201);
+      return request({
+        method: 'POST',
+        url: '/api/orders',
+        headers: { ...user.headers, 'idempotency-key': key },
+        body: {
+          reservationId: reservation.data.reservationId,
+          shippingId: 'standard',
+          customer: {
+            name: 'Coupon Customer',
+            phone: '0987654321',
+            email: `${user.id}@example.com`,
+            address: '1 Mock Street',
+          },
+          payment: { id: 'cod' },
+        },
+      });
+    };
+
+    assert.equal((await addItem(firstUser)).status, 200);
+    assert.equal((await applyCoupon(firstUser, 'WELCOME10')).status, 200);
+    const firstOrder = await placeOrder(firstUser, 'WELCOME10');
+    assert.equal(firstOrder.status, 201);
+    assert.equal(firstOrder.data.discount.code, 'WELCOME10');
+
+    const legacyDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    delete legacyDb.couponRedemptions;
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(legacyDb));
+    const couponsAfterOrder = await request({ method: 'GET', url: '/api/coupons' });
+    const welcome10 = couponsAfterOrder.data.find((coupon) => coupon.code === 'WELCOME10');
+    assert.equal(welcome10.usageCount, 1);
+    assert.equal(welcome10.remainingUses, 0);
+
+    assert.equal((await addItem(secondUser)).status, 200);
+    const exhaustedCoupon = await applyCoupon(secondUser, 'WELCOME10');
+    assert.equal(exhaustedCoupon.status, 422);
+    assert.match(exhaustedCoupon.data.error, /hết lượt/i);
+
+    const firstOrderOnlyCoupon = await applyCoupon(firstUser, 'WELCOME15');
+    assert.equal(firstOrderOnlyCoupon.status, 422);
+    assert.match(firstOrderOnlyCoupon.data.error, /đơn hàng đầu tiên/i);
+    const expiredCouponResponse = await applyCoupon(secondUser, 'SUMMER15');
+    assert.equal(expiredCouponResponse.status, 422);
+    assert.match(expiredCouponResponse.data.error, /hết hạn/i);
+
+    assert.equal((await applyCoupon(secondUser, 'KINETIC200')).status, 200);
+    assert.equal((await placeOrder(secondUser, 'KINETIC200')).status, 201);
+    assert.equal((await addItem(secondUser)).status, 200);
+    const repeatedCoupon = await applyCoupon(secondUser, 'KINETIC200');
+    assert.equal(repeatedCoupon.status, 422);
+    assert.match(repeatedCoupon.data.error, /tối đa số lần/i);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('checkout quote, reservation expiry, stock contention, cancellation restock and order idempotency', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const createUser = async (name, email) => {
+      const registration = await request({
+        method: 'POST',
+        url: '/api/auth/register',
+        body: { name, email, phone: '0987654321', password: 'password123' },
+      });
+      const login = await request({
+        method: 'POST',
+        url: '/api/auth/login',
+        body: { email, password: 'password123' },
+      });
+      return {
+        id: registration.data.id,
+        headers: { authorization: `Bearer ${login.data.token}` },
+      };
+    };
+    const firstUser = await createUser('First Buyer', 'first-buyer@example.com');
+    const secondUser = await createUser('Second Buyer', 'second-buyer@example.com');
+    const productId = 'kinetic-phantom-velocity';
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    db.inventory[`${productId}:40`] = 1;
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(db));
+
+    const addItem = (user) => request({
+      method: 'POST',
+      url: '/api/cart/items',
+      headers: user.headers,
+      body: { productId, size: 40, quantity: 1 },
+    });
+    assert.equal((await addItem(firstUser)).status, 200);
+    assert.equal((await addItem(secondUser)).status, 200);
+
+    const getQuote = (user) => request({
+      method: 'GET',
+      url: '/api/checkout/quote?shippingId=standard',
+      headers: user.headers,
+    });
+    const firstQuote = await getQuote(firstUser);
+    const secondQuote = await getQuote(secondUser);
+    assert.equal(firstQuote.status, 200);
+    assert.equal(secondQuote.status, 200);
+
+    const reserve = (user, key, fingerprint) => request({
+      method: 'POST',
+      url: '/api/inventory/reservations',
+      headers: { ...user.headers, 'idempotency-key': key },
+      body: { shippingId: 'standard', quoteFingerprint: fingerprint },
+    });
+    const firstReservation = await reserve(firstUser, 'first-reservation', firstQuote.data.fingerprint);
+    assert.equal(firstReservation.status, 201);
+    assert.equal(firstReservation.data.expiresAt - Date.now() <= 10 * 60 * 1000, true);
+    const reservedProduct = await request({
+      method: 'GET',
+      url: `/api/products/${productId}`,
+    });
+    assert.equal(reservedProduct.data.stockBySize[40], 0);
+
+    const reservationRetry = await reserve(firstUser, 'first-reservation', firstQuote.data.fingerprint);
+    assert.equal(reservationRetry.status, 200);
+    assert.equal(reservationRetry.data.reservationId, firstReservation.data.reservationId);
+    const stockConflict = await reserve(secondUser, 'blocked-reservation', secondQuote.data.fingerprint);
+    assert.equal(stockConflict.status, 409);
+
+    const expiredDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    expiredDb.reservations.find(
+      (reservation) => reservation.id === firstReservation.data.reservationId,
+    ).expiresAt = Date.now() - 1;
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(expiredDb));
+    const refreshedSecondQuote = await getQuote(secondUser);
+    assert.equal(refreshedSecondQuote.status, 200);
+    const secondReservation = await reserve(
+      secondUser,
+      'second-reservation',
+      refreshedSecondQuote.data.fingerprint,
+    );
+    assert.equal(secondReservation.status, 201);
+
+    const orderBody = {
+      userId: secondUser.id,
+      reservationId: secondReservation.data.reservationId,
+      shippingId: 'standard',
+      customer: {
+        name: 'Second Buyer',
+        phone: '0987654321',
+        email: 'second-buyer@example.com',
+        address: '2 Mock Street',
+      },
+      payment: { id: 'bank-transfer', simulatedResult: 'failed' },
+      items: [{ id: productId, size: 40, quantity: 99, price: 1 }],
+      subtotal: 1,
+      total: 1,
+    };
+    const createOrder = () => request({
+      method: 'POST',
+      url: '/api/orders',
+      headers: { ...secondUser.headers, 'idempotency-key': 'order-attempt-1' },
+      body: orderBody,
+    });
+    const createdOrder = await createOrder();
+    assert.equal(createdOrder.status, 201);
+    assert.equal(createdOrder.data.payment.status, 'failed');
+    assert.equal(createdOrder.data.items[0].quantity, 1);
+    assert.equal(createdOrder.data.items[0].price, secondQuote.data.items[0].price);
+    assert.equal(createdOrder.data.total, refreshedSecondQuote.data.total);
+    const completedReservationRetry = await reserve(
+      secondUser,
+      'second-reservation',
+      refreshedSecondQuote.data.fingerprint,
+    );
+    assert.equal(completedReservationRetry.status, 200);
+    assert.equal(completedReservationRetry.data.completed, true);
+
+    const retriedOrder = await createOrder();
+    assert.equal(retriedOrder.status, 200);
+    assert.equal(retriedOrder.data.id, createdOrder.data.id);
+    const changedRetry = await request({
+      method: 'POST',
+      url: '/api/orders',
+      headers: { ...secondUser.headers, 'idempotency-key': 'order-attempt-1' },
+      body: { ...orderBody, customer: { ...orderBody.customer, name: 'Changed Buyer' } },
+    });
+    assert.equal(changedRetry.status, 409);
+
+    const cancelledOrder = await request({
+      method: 'PATCH',
+      url: `/api/orders/${createdOrder.data.id}/status`,
+      headers: secondUser.headers,
+      body: { status: 'cancelled' },
+    });
+    assert.equal(cancelledOrder.status, 200);
+    const restockedDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    assert.equal(restockedDb.inventory[`${productId}:40`], 1);
+    const restockedProduct = await request({
+      method: 'GET',
+      url: `/api/products/${productId}`,
+    });
+    assert.equal(restockedProduct.data.stockBySize[40], 1);
+    assert.equal(
+      restockedDb.reservations.find(
+        (reservation) => reservation.id === secondReservation.data.reservationId,
+      ).status,
+      'released',
+    );
+
+    const firstUserQuoteAfterExpiry = await getQuote(firstUser);
+    const renewedReservation = await reserve(
+      firstUser,
+      'first-reservation',
+      firstUserQuoteAfterExpiry.data.fingerprint,
+    );
+    assert.equal(renewedReservation.status, 201);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
 test('fake cart API tách theo tài khoản, migrate dữ liệu cũ và kiểm tra tồn kho/coupon', async () => {
   const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   const values = new Map();
@@ -159,6 +493,7 @@ test('fake cart API tách theo tài khoản, migrate dữ liệu cũ và kiểm 
     const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
     const product = db.products.find((entry) => entry.id === productId);
     product.stockBySize = { 40: 5 };
+    db.inventory[`${productId}:40`] = 5;
     globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(db));
 
     globalThis.localStorage.setItem(
@@ -288,29 +623,59 @@ test('fake cart API tách theo tài khoản, migrate dữ liệu cũ và kiểm 
       headers: firstHeaders,
       body: { productId, size: 40, quantity: 1 },
     });
+    assert.equal(cartBeforeOrder.status, 200);
     const repricedDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
     const repricedProduct = repricedDb.products.find((entry) => entry.id === productId);
     repricedProduct.price += 100000;
     globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(repricedDb));
 
+    const quote = await request({
+      method: 'GET',
+      url: '/api/checkout/quote?shippingId=standard',
+      headers: firstHeaders,
+    });
+    assert.equal(quote.status, 200);
+    assert.equal(quote.data.subtotal, repricedProduct.price);
+    const reservation = await request({
+      method: 'POST',
+      url: '/api/inventory/reservations',
+      headers: { ...firstHeaders, 'idempotency-key': 'repriced-reservation' },
+      body: { shippingId: 'standard', quoteFingerprint: quote.data.fingerprint },
+    });
+    assert.equal(reservation.status, 201);
+    const orderRequestBody = {
+      userId: ownerId,
+      reservationId: reservation.data.reservationId,
+      customer: {
+        name: 'Cart Owner',
+        phone: '0987654321',
+        email: 'cart-owner@example.com',
+        address: '1 Mock Street',
+      },
+      shippingId: 'standard',
+      payment: { id: 'cod' },
+      items: [{ id: productId, size: 40, quantity: 1, price: 1 }],
+      subtotal: 1,
+      total: 1,
+    };
     const placedOrder = await request({
       method: 'POST',
       url: '/api/orders',
-      headers: firstHeaders,
-      body: {
-        userId: ownerId,
-        customer: { name: 'Cart Owner' },
-        items: cartBeforeOrder.data.cart.items,
-        subtotal: product.price,
-        discount: { code: null, amount: 0 },
-        shipping: { id: 'standard', cost: 30000 },
-        payment: { id: 'cod', simulated: true },
-        total: product.price + 30000,
-      },
+      headers: { ...firstHeaders, 'idempotency-key': 'repriced-order' },
+      body: orderRequestBody,
     });
     assert.equal(placedOrder.status, 201);
     assert.equal(placedOrder.data.items[0].price, repricedProduct.price);
     assert.equal(placedOrder.data.subtotal, repricedProduct.price);
+    assert.notEqual(placedOrder.data.total, 1);
+    const retriedOrder = await request({
+      method: 'POST',
+      url: '/api/orders',
+      headers: { ...firstHeaders, 'idempotency-key': 'repriced-order' },
+      body: orderRequestBody,
+    });
+    assert.equal(retriedOrder.status, 200);
+    assert.equal(retriedOrder.data.id, placedOrder.data.id);
     const cartAfterOrder = await request({
       method: 'GET',
       url: '/api/cart',
@@ -328,18 +693,12 @@ test('fake cart API tách theo tài khoản, migrate dữ liệu cũ và kiểm 
     const deletedProductDb = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
     deletedProductDb.products = deletedProductDb.products.filter((entry) => entry.id !== productId);
     globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(deletedProductDb));
-    const invalidOrder = await request({
-      method: 'POST',
-      url: '/api/orders',
+    const invalidQuote = await request({
+      method: 'GET',
+      url: '/api/checkout/quote?shippingId=standard',
       headers: firstHeaders,
-      body: {
-        userId: ownerId,
-        items: cartWithRemovedProduct.data.cart.items,
-        shipping: { id: 'standard' },
-        payment: { id: 'cod' },
-      },
     });
-    assert.equal(invalidOrder.status, 409);
+    assert.equal(invalidQuote.status, 409);
   } finally {
     await vite.close();
     if (previousLocalStorage) {
@@ -1189,6 +1548,450 @@ test('fake API đổi mật khẩu yêu cầu phiên, xác minh mật khẩu hi�
 
     const accounts = JSON.parse(globalThis.localStorage.getItem('shoe_store_accounts'));
     assert.equal(await verifyPassword('anotherPass123', accounts[0].auth), true);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('orders require bearer ownership and customers cannot elevate status', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const registerAndLogin = async (email) => {
+      const registered = await request({
+        method: 'POST',
+        url: '/api/auth/register',
+        body: { name: email, email, password: 'password123' },
+      });
+      assert.equal(registered.status, 201);
+      const login = await request({
+        method: 'POST',
+        url: '/api/auth/login',
+        body: { email, password: 'password123' },
+      });
+      assert.equal(login.status, 200);
+      return {
+        userId: registered.data.id,
+        headers: { authorization: `Bearer ${login.data.token}` },
+      };
+    };
+    const firstUser = await registerAndLogin('first@example.com');
+    const secondUser = await registerAndLogin('second@example.com');
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    db.orders = [
+      { id: 'pending-order', userId: firstUser.userId, status: 'pending', items: [] },
+      { id: 'confirmed-order', userId: firstUser.userId, status: 'confirmed', items: [] },
+      { id: 'delivered-order', userId: firstUser.userId, status: 'delivered', items: [] },
+      { id: 'development-order', userId: firstUser.userId, status: 'pending', items: [] },
+      { id: 'other-order', userId: secondUser.userId, status: 'pending', items: [] },
+    ];
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(db));
+
+    const unauthenticated = await request({
+      method: 'GET',
+      url: `/api/orders?userId=${firstUser.userId}`,
+    });
+    assert.equal(unauthenticated.status, 401);
+
+    const orders = await request({
+      method: 'GET',
+      url: `/api/orders?userId=${secondUser.userId}`,
+      headers: firstUser.headers,
+    });
+    assert.deepEqual(orders.data.map((order) => order.id), [
+      'pending-order',
+      'confirmed-order',
+      'delivered-order',
+      'development-order',
+    ]);
+
+    const crossAccountRead = await request({
+      method: 'GET',
+      url: `/api/orders/other-order?userId=${firstUser.userId}`,
+      headers: firstUser.headers,
+    });
+    assert.equal(crossAccountRead.status, 404);
+
+    const elevationAttempt = await request({
+      method: 'PATCH',
+      url: '/api/orders/pending-order/status',
+      headers: firstUser.headers,
+      body: { status: 'confirmed' },
+    });
+    assert.equal(elevationAttempt.status, 422);
+
+    const pendingCancel = await request({
+      method: 'PATCH',
+      url: '/api/orders/pending-order/status',
+      headers: firstUser.headers,
+      body: { status: 'cancelled' },
+    });
+    assert.equal(pendingCancel.status, 200);
+
+    const confirmedCancel = await request({
+      method: 'PATCH',
+      url: '/api/orders/confirmed-order/status',
+      headers: firstUser.headers,
+      body: { status: 'cancelled' },
+    });
+    assert.equal(confirmedCancel.status, 422);
+
+    for (const status of ['confirmed', 'shipping', 'delivered']) {
+      const updated = await request({
+        method: 'PATCH',
+        url: '/api/orders/development-order/status',
+        headers: firstUser.headers,
+        body: { status, developmentTransition: true },
+      });
+      assert.equal(updated.status, 200);
+      assert.equal(updated.data.status, status);
+    }
+
+    const earlyReturn = await request({
+      method: 'POST',
+      url: '/api/orders/pending-order/return-request',
+      headers: firstUser.headers,
+      body: { reason: 'Wrong size' },
+    });
+    assert.equal(earlyReturn.status, 422);
+
+    const returnRequest = await request({
+      method: 'POST',
+      url: '/api/orders/delivered-order/return-request',
+      headers: firstUser.headers,
+      body: { reason: 'Wrong size' },
+    });
+    assert.equal(returnRequest.status, 201);
+    assert.equal(returnRequest.data.returnRequest.status, 'pending_review');
+
+    const duplicateReturn = await request({
+      method: 'POST',
+      url: '/api/orders/delivered-order/return-request',
+      headers: firstUser.headers,
+      body: { reason: 'Changed reason' },
+    });
+    assert.equal(duplicateReturn.status, 409);
+
+    const crossAccountReturn = await request({
+      method: 'POST',
+      url: '/api/orders/other-order/return-request',
+      headers: firstUser.headers,
+      body: { reason: 'Wrong size' },
+    });
+    assert.equal(crossAccountReturn.status, 404);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('reviews require a delivered purchase and validate product, rating, and reviewer identity', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const registerAndLogin = async (name, email) => {
+      const registered = await request({
+        method: 'POST',
+        url: '/api/auth/register',
+        body: { name, email, password: 'password123' },
+      });
+      assert.equal(registered.status, 201);
+      const login = await request({
+        method: 'POST',
+        url: '/api/auth/login',
+        body: { email, password: 'password123' },
+      });
+      assert.equal(login.status, 200);
+      return {
+        userId: registered.data.id,
+        headers: { authorization: `Bearer ${login.data.token}` },
+      };
+    };
+    const buyer = await registerAndLogin('Nguyễn An', 'buyer@example.com');
+    const otherUser = await registerAndLogin('Lê Bình', 'other@example.com');
+    const productId = 'air-flow-glide-90';
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    db.orders = [
+      {
+        id: 'pending-review-order',
+        userId: buyer.userId,
+        status: 'pending',
+        items: [{ id: productId }],
+      },
+      {
+        id: 'delivered-review-order',
+        userId: buyer.userId,
+        status: 'delivered',
+        items: [{ id: productId }],
+      },
+      {
+        id: 'other-pending-order',
+        userId: otherUser.userId,
+        status: 'pending',
+        items: [{ id: productId }],
+      },
+    ];
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(db));
+
+    const reviewBody = { productId, rating: 5, comment: 'Giày rất êm.' };
+    const unauthenticated = await request({
+      method: 'POST',
+      url: '/api/reviews',
+      body: reviewBody,
+    });
+    assert.equal(unauthenticated.status, 401);
+
+    const notDelivered = await request({
+      method: 'POST',
+      url: '/api/reviews',
+      headers: otherUser.headers,
+      body: reviewBody,
+    });
+    assert.equal(notDelivered.status, 403);
+
+    const invalidProduct = await request({
+      method: 'POST',
+      url: '/api/reviews',
+      headers: buyer.headers,
+      body: { ...reviewBody, productId: 'missing-product' },
+    });
+    assert.equal(invalidProduct.status, 404);
+
+    for (const rating of [0, -1, 5.5, 6, '5']) {
+      const invalidRating = await request({
+        method: 'POST',
+        url: '/api/reviews',
+        headers: buyer.headers,
+        body: { ...reviewBody, rating },
+      });
+      assert.equal(invalidRating.status, 422);
+    }
+
+    const longComment = await request({
+      method: 'POST',
+      url: '/api/reviews',
+      headers: buyer.headers,
+      body: { ...reviewBody, comment: 'x'.repeat(1001) },
+    });
+    assert.equal(longComment.status, 422);
+
+    const created = await request({
+      method: 'POST',
+      url: '/api/reviews',
+      headers: buyer.headers,
+      body: { ...reviewBody, author: 'Spoofed Name' },
+    });
+    assert.equal(created.status, 201);
+    assert.equal(created.data.author, 'Nguyễn An');
+    assert.equal(created.data.verifiedPurchase, true);
+    assert.equal(created.data.rating, 5);
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('fake API validate tồn kho số nguyên không âm, đồng bộ stockBySize và hỗ trợ điều chỉnh tồn', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const products = await request({ method: 'GET', url: '/api/products' });
+    assert.equal(products.status, 200);
+    assert.ok(products.data.every((product) =>
+      product.sizes.every((size) => Number.isInteger(product.stockBySize[size]) && product.stockBySize[size] >= 0)
+    ));
+
+    const baseProduct = {
+      id: 'inventory-product',
+      sku: 'INV-001',
+      name: 'Inventory Product',
+      brandId: 'kinetic',
+      category: 'running',
+      tags: [],
+      price: 1000000,
+      sizes: [39, 40],
+      image: '',
+      description: '',
+      rating: 0,
+      reviews: 0,
+      colors: [],
+    };
+    const createProduct = (stockBySize) => request({
+      method: 'POST',
+      url: '/api/products',
+      body: { ...baseProduct, stockBySize },
+    });
+
+    assert.equal((await createProduct({ 39: 1.5 })).status, 422);
+    assert.equal((await createProduct({ 39: -1 })).status, 422);
+    assert.equal((await createProduct({ 41: 2 })).status, 422);
+
+    const created = await createProduct({ 39: 2, 40: 0 });
+    assert.equal(created.status, 201);
+    assert.deepEqual(created.data.stockBySize, { 39: 2, 40: 0 });
+
+    const patched = await request({
+      method: 'PATCH',
+      url: '/api/products/inventory-product',
+      body: { stockBySize: { 39: 7 } },
+    });
+    assert.equal(patched.status, 200);
+    assert.deepEqual(patched.data.stockBySize, { 39: 7, 40: 0 });
+    let db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    assert.equal(db.inventory['inventory-product:39'], 7);
+    assert.equal(db.inventory['inventory-product:40'], 0);
+
+    const replaced = await request({
+      method: 'PUT',
+      url: '/api/products/inventory-product',
+      body: { stockBySize: { 39: 4, 40: 6 } },
+    });
+    assert.equal(replaced.status, 200);
+    assert.deepEqual(replaced.data.stockBySize, { 39: 4, 40: 6 });
+
+    const invalidPatch = await request({
+      method: 'PATCH',
+      url: '/api/products/inventory-product',
+      body: { stockBySize: { 39: 2.5 } },
+    });
+    assert.equal(invalidPatch.status, 422);
+    const invalidSizePatch = await request({
+      method: 'PATCH',
+      url: '/api/products/inventory-product',
+      body: { stockBySize: { 41: 2 } },
+    });
+    assert.equal(invalidSizePatch.status, 422);
+
+    const inventoryList = await request({
+      method: 'GET',
+      url: '/api/inventory?productId=inventory-product',
+    });
+    assert.equal(inventoryList.status, 200);
+    assert.deepEqual(inventoryList.data, [
+      { productId: 'inventory-product', size: 39, stock: 4 },
+      { productId: 'inventory-product', size: 40, stock: 6 },
+    ]);
+    const inventoryDetail = await request({
+      method: 'GET',
+      url: '/api/inventory/inventory-product',
+    });
+    assert.equal(inventoryDetail.status, 200);
+    assert.deepEqual(inventoryDetail.data.stockBySize, { 39: 4, 40: 6 });
+
+    const restocked = await request({
+      method: 'POST',
+      url: '/api/inventory/adjustments',
+      body: { productId: 'inventory-product', size: 39, delta: 5, reason: 'Nhập hàng' },
+    });
+    assert.equal(restocked.status, 200);
+    assert.equal(restocked.data.previousStock, 4);
+    assert.equal(restocked.data.stock, 9);
+    assert.equal(restocked.data.stockBySize[39], 9);
+
+    const overDeducted = await request({
+      method: 'POST',
+      url: '/api/inventory/adjustments',
+      body: { productId: 'inventory-product', size: 39, delta: -100 },
+    });
+    assert.equal(overDeducted.status, 409);
+    assert.equal(overDeducted.data.available, 9);
+    assert.equal((await request({
+      method: 'POST',
+      url: '/api/inventory/adjustments',
+      body: { productId: 'inventory-product', size: 39, delta: 1.5 },
+    })).status, 422);
+    assert.equal((await request({
+      method: 'POST',
+      url: '/api/inventory/adjustments',
+      body: { productId: 'inventory-product', size: 41, delta: 1 },
+    })).status, 422);
+    assert.equal((await request({
+      method: 'POST',
+      url: '/api/inventory/adjustments',
+      body: { productId: 'missing-product', size: 39, delta: 1 },
+    })).status, 404);
+
+    const directSet = await request({
+      method: 'PATCH',
+      url: '/api/inventory/inventory-product/40',
+      body: { stock: 3, reason: 'Kiểm kê' },
+    });
+    assert.equal(directSet.status, 200);
+    assert.equal(directSet.data.stock, 3);
+    assert.equal((await request({
+      method: 'PATCH',
+      url: '/api/inventory/inventory-product/40',
+      body: { stock: -1 },
+    })).status, 422);
+
+    const updatedProduct = await request({
+      method: 'GET',
+      url: '/api/products/inventory-product',
+    });
+    assert.deepEqual(updatedProduct.data.stockBySize, { 39: 9, 40: 3 });
+    db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    assert.equal(db.inventory['inventory-product:39'], 9);
+    assert.equal(db.inventory['inventory-product:40'], 3);
+    assert.equal(db.products.find((product) => product.id === 'inventory-product').stockBySize[39], 9);
+    assert.equal(db.inventoryAdjustments.length, 2);
   } finally {
     await vite.close();
     if (previousLocalStorage) {

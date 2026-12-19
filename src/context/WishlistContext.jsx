@@ -1,12 +1,16 @@
 import { createContext, useCallback, useContext, useMemo } from 'react';
-import useLocalStorage from '../hooks/useLocalStorage';
+import useAccountStorage from '../hooks/useAccountStorage';
 import { STORAGE_KEYS } from '../utils/constants';
 
 const WishlistContext = createContext(null);
+const EMPTY_PRODUCT_IDS = [];
 
 export function WishlistProvider({ children }) {
   // Danh sách id sản phẩm yêu thích, lưu trong LocalStorage
-  const [productIds, setProductIds] = useLocalStorage(STORAGE_KEYS.WISHLIST, []);
+  const [productIds, setProductIds] = useAccountStorage(
+    STORAGE_KEYS.WISHLIST,
+    EMPTY_PRODUCT_IDS,
+  );
 
   const toggleWishlist = useCallback(
     (productId) =>

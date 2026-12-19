@@ -1,81 +1,82 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  deductStockForItems,
+  getRestockSubscriptions,
   getSizeStock,
-  restoreStockForItems,
-  validateStockForItems,
+  isSubscribedRestock,
+  subscribeRestock,
 } from './stockService.js';
+import { STORAGE_KEYS } from '../utils/constants.js';
 
 function createMemoryStorage() {
   const map = new Map();
   return {
-    getItem: (k) => (map.has(k) ? map.get(k) : null),
-    setItem: (k, v) => map.set(k, String(v)),
-    removeItem: (k) => map.delete(k),
-    clear: () => map.clear(),
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => map.set(key, String(value)),
   };
 }
 
-const sampleProduct = {
-  id: 'shoe-test',
-  name: 'Shoe Test',
-  sizes: [40, 41, 42],
-  stockBySize: { 40: 3, 41: 0, 42: 5 },
-};
-
-const lookup = (id) => (id === sampleProduct.id ? sampleProduct : null);
-
-test('trừ tồn khi đặt hàng và hoàn tồn khi hủy đơn', () => {
+test('tồn kho trong product từ fake API ghi đè cache tồn cũ phía client', () => {
   globalThis.localStorage = createMemoryStorage();
-  assert.equal(getSizeStock(sampleProduct, 40), 3);
+  globalThis.localStorage.setItem(
+    STORAGE_KEYS.STOCK_OVERRIDES,
+    JSON.stringify({ 'shoe-test:40': 4 }),
+  );
 
-  const items = [{ id: 'shoe-test', name: 'Shoe Test', size: 40, quantity: 2 }];
-  deductStockForItems(items, lookup);
-  assert.equal(getSizeStock(sampleProduct, 40), 1);
-
-  restoreStockForItems(items, lookup);
-  assert.equal(getSizeStock(sampleProduct, 40), 3);
+  assert.equal(getSizeStock({
+    id: 'shoe-test',
+    sizes: [40],
+    stockBySize: { 40: 1 },
+  }, 40), 1);
 });
 
-test('kiểm tra tồn kho cộng gộp nhiều phối màu cùng size', () => {
+test('đọc stock override cũ để migrate tồn kho sang mock DB', () => {
   globalThis.localStorage = createMemoryStorage();
-  const okCheck = validateStockForItems(
-    [
-      { id: 'shoe-test', name: 'Shoe Test', size: 40, colorway: 'Đen', quantity: 2 },
-      { id: 'shoe-test', name: 'Shoe Test', size: 40, colorway: 'Trắng', quantity: 1 },
-    ],
-    lookup,
+  globalThis.localStorage.setItem(
+    STORAGE_KEYS.STOCK_OVERRIDES,
+    JSON.stringify({ 'shoe-test:40': 2 }),
   );
-  assert.equal(okCheck.ok, true);
 
-  const badCheck = validateStockForItems(
-    [
-      { id: 'shoe-test', name: 'Shoe Test', size: 40, colorway: 'Đen', quantity: 2 },
-      { id: 'shoe-test', name: 'Shoe Test', size: 40, colorway: 'Trắng', quantity: 2 },
-      { id: 'shoe-test', name: 'Shoe Test', size: 41, colorway: 'Đen', quantity: 1 },
-    ],
-    lookup,
-  );
-  assert.equal(badCheck.ok, false);
-  assert.equal(badCheck.shortages.length, 2);
-  assert.deepEqual(
-    badCheck.shortages.map((s) => [s.size, s.requested, s.available]),
-    [[40, 4, 3], [41, 1, 0]],
-  );
+  assert.equal(getSizeStock({ id: 'shoe-test', sizes: [40] }, 40), 2);
 });
 
-test('không cho checkout sản phẩm đã bị xóa khỏi catalog', () => {
-  const result = validateStockForItems(
-    [{ id: 'deleted-shoe', name: 'Shoe đã xóa', size: 40, quantity: 1 }],
-    lookup,
-  );
-  assert.equal(result.ok, false);
-  assert.deepEqual(result.shortages, [{
-    id: 'deleted-shoe',
-    name: 'Shoe đã xóa',
-    size: 40,
-    requested: 1,
-    available: 0,
-  }]);
+test('không báo tồn cho size không thuộc sản phẩm', () => {
+  globalThis.localStorage = createMemoryStorage();
+  assert.equal(getSizeStock({ id: 'shoe-test', sizes: [40, 41] }, 42), 0);
+  assert.equal(getSizeStock({
+    id: 'shoe-test',
+    sizes: [40],
+    stockBySize: { 42: 9 },
+  }, 42), 0);
+  assert.equal(getSizeStock({ id: 'shoe-test' }, 40), 0);
+});
+
+test('tồn kho phía client luôn là số nguyên không âm', () => {
+  globalThis.localStorage = createMemoryStorage();
+  assert.equal(getSizeStock({
+    id: 'shoe-test',
+    sizes: [40],
+    stockBySize: { 40: 3.7 },
+  }, 40), 3);
+  assert.equal(getSizeStock({
+    id: 'shoe-test',
+    sizes: [40],
+    stockBySize: { 40: -2 },
+  }, 40), 0);
+});
+
+test('đăng ký báo có hàng được tách theo email người nhận', () => {
+  globalThis.localStorage = createMemoryStorage();
+  subscribeRestock({ productId: 'shoe-test', size: 40, email: 'alice@example.com' });
+
+  assert.equal(isSubscribedRestock('shoe-test', 40, 'ALICE@example.com'), true);
+  assert.equal(isSubscribedRestock('shoe-test', 40, 'bob@example.com'), false);
+  assert.equal(getRestockSubscriptions('alice@example.com').length, 1);
+  assert.deepEqual(getRestockSubscriptions(), []);
+  assert.equal(globalThis.localStorage.getItem(STORAGE_KEYS.RESTOCK_SUBSCRIPTIONS), null);
+
+  subscribeRestock({ productId: 'shoe-test', size: 40, email: 'bob@example.com' });
+  assert.equal(isSubscribedRestock('shoe-test', 40, 'bob@example.com'), true);
+  assert.equal(getRestockSubscriptions('alice@example.com').length, 1);
+  assert.equal(getRestockSubscriptions('bob@example.com').length, 1);
 });

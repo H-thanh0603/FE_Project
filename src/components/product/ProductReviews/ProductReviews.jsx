@@ -1,4 +1,5 @@
 import { useMemo, useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useGetReviewsQuery, useAddReviewMutation } from '../../../services/reviewsApi';
 import { useAuth } from '../../../context/AuthContext';
 import { useToast } from '../../../context/ToastContext';
@@ -36,20 +37,16 @@ export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
   const [addReview, { isLoading: isSubmitting }] = useAddReviewMutation();
   const [rating, setRating] = useState(5);
   const [hoverRating, setHoverRating] = useState(0);
-  const [author, setAuthor] = useState('');
   const [comment, setComment] = useState('');
   const [starFilter, setStarFilter] = useState('all');
   const [sortBy, setSortBy] = useState('newest');
 
   useEffect(() => {
-    if (user?.name) {
-      setAuthor(user.name);
-    }
-  }, [user]);
-
-  useEffect(() => {
     setStarFilter('all');
     setSortBy('newest');
+    setRating(5);
+    setHoverRating(0);
+    setComment('');
   }, [productId]);
 
   const averageRating =
@@ -100,7 +97,6 @@ export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
     try {
       await addReview({
         productId,
-        author: author.trim() || user?.name || 'Khách hàng',
         rating,
         comment: comment.trim(),
       }).unwrap();
@@ -164,7 +160,7 @@ export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
             Đánh giá từ khách hàng
           </h3>
           <p style={{ margin: 0, fontSize: '0.875rem', color: 'var(--color-muted)' }}>
-            100% đánh giá từ khách hàng đã trải nghiệm và mua sắm sản phẩm.
+            Chia sẻ và tham khảo trải nghiệm về sản phẩm.
           </p>
         </div>
       </div>
@@ -248,10 +244,12 @@ export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
                   <div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                       <span className="review-author-name">{rev.author}</span>
-                      <span className="review-verified">
-                        <span className="icon" style={{ fontSize: 13 }}>verified</span>
-                        Đã mua hàng
-                      </span>
+                      {rev.verifiedPurchase && (
+                        <span className="review-verified">
+                          <span className="icon" style={{ fontSize: 13 }}>verified</span>
+                          Đã mua hàng
+                        </span>
+                      )}
                     </div>
                     <div className="reviews-stars-row" style={{ margin: 0 }}>
                       {[1, 2, 3, 4, 5].map((star) => (
@@ -275,68 +273,66 @@ export default function ProductReviews({ productId, fallbackRating = 5.0 }) {
         )}
       </div>
 
-      <form className="review-form-card" onSubmit={handleSubmit}>
-        <div className="review-form-title">
-          <span className="icon">edit_note</span>
-          Viết nhận xét của bạn
-        </div>
+      {user ? (
+        <form className="review-form-card" onSubmit={handleSubmit}>
+          <div className="review-form-title">
+            <span className="icon">edit_note</span>
+            Viết nhận xét của bạn
+          </div>
 
-        <div className="review-star-picker">
-          <span style={{ fontSize: '0.875rem', fontWeight: 600, marginRight: '0.5rem' }}>
-            Đánh giá của bạn:
-          </span>
-          {[1, 2, 3, 4, 5].map((star) => {
-            const active = star <= (hoverRating || rating);
-            return (
-              <button
-                key={star}
-                type="button"
-                className={`star-pick-btn${active ? ' active' : ''}`}
-                onMouseEnter={() => setHoverRating(star)}
-                onMouseLeave={() => setHoverRating(0)}
-                onClick={() => setRating(star)}
-                aria-label={`Chọn ${star} sao`}
-              >
-                <span className={`icon${active ? ' icon--fill' : ''}`} style={{ fontSize: 24 }}>
-                  star
-                </span>
-              </button>
-            );
-          })}
-        </div>
+          <div className="review-star-picker">
+            <span style={{ fontSize: '0.875rem', fontWeight: 600, marginRight: '0.5rem' }}>
+              Đánh giá của bạn:
+            </span>
+            {[1, 2, 3, 4, 5].map((star) => {
+              const active = star <= (hoverRating || rating);
+              return (
+                <button
+                  key={star}
+                  type="button"
+                  className={`star-pick-btn${active ? ' active' : ''}`}
+                  onMouseEnter={() => setHoverRating(star)}
+                  onMouseLeave={() => setHoverRating(0)}
+                  onClick={() => setRating(star)}
+                  aria-label={`Chọn ${star} sao`}
+                  aria-pressed={rating === star}
+                >
+                  <span className={`icon${active ? ' icon--fill' : ''}`} style={{ fontSize: 24 }}>
+                    star
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-        <div className="review-form-inputs">
-          {!user && (
-            <input
-              type="text"
-              className="input"
-              placeholder="Tên của bạn (vd: Nguyễn Văn A)"
-              value={author}
-              onChange={(e) => setAuthor(e.target.value)}
+          <div className="review-form-inputs">
+            <textarea
+              className="input review-textarea"
+              placeholder="Chia sẻ cảm nhận chi tiết về form dáng, độ êm, độ bám đường của đôi giày..."
+              value={comment}
+              onChange={(e) => setComment(e.target.value)}
+              rows={3}
+              maxLength={1000}
               required
             />
-          )}
 
-          <textarea
-            className="input review-textarea"
-            placeholder="Chia sẻ cảm nhận chi tiết về form dáng, độ êm, độ bám đường của đôi giày..."
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            rows={3}
-            required
-          />
-
-          <button
-            type="submit"
-            className="btn btn--dark"
-            disabled={isSubmitting}
-            style={{ alignSelf: 'flex-start' }}
-          >
-            <span className="icon">send</span>
-            {isSubmitting ? 'Đang gửi...' : 'Gửi đánh giá'}
-          </button>
+            <button
+              type="submit"
+              className="btn btn--dark"
+              disabled={isSubmitting}
+              style={{ alignSelf: 'flex-start' }}
+            >
+              <span className="icon">send</span>
+              {isSubmitting ? 'Đang gửi...' : 'Gửi đánh giá'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="review-form-card">
+          <p>Đăng nhập để đánh giá sản phẩm đã mua và nhận hàng.</p>
+          <Link to="/login" className="btn btn--dark">Đăng nhập</Link>
         </div>
-      </form>
+      )}
     </section>
   );
 }

@@ -26,6 +26,7 @@ function makeStore(t) {
 test('gọi GET, POST, PATCH đơn hàng qua Fetch và tự động làm mới cache theo tag', async (t) => {
   const db = [];
   const calls = [];
+  let receivedIdempotencyKey;
   t.mock.method(globalThis, 'fetch', async (request) => {
     const url = new URL(request.url);
     calls.push([request.method, url.pathname + url.search]);
@@ -35,6 +36,7 @@ test('gọi GET, POST, PATCH đơn hàng qua Fetch và tự động làm mới c
     }
     if (request.method === 'POST' && url.pathname === '/api/orders') {
       const body = await request.json();
+      receivedIdempotencyKey = request.headers.get('Idempotency-Key');
       const created = { ...body, id: 'order-1', status: 'pending' };
       db.unshift(created);
       return Response.json(created, { status: 201 });
@@ -50,13 +52,16 @@ test('gọi GET, POST, PATCH đơn hàng qua Fetch và tự động làm mới c
   const store = makeStore(t);
   const sub = store.dispatch(ordersApi.endpoints.getOrders.initiate('user-1'));
   assert.deepEqual(await sub.unwrap(), []);
+  assert.deepEqual(calls[0], ['GET', '/api/orders']);
 
   const created = await store.dispatch(ordersApi.endpoints.createOrder.initiate({
     userId: 'user-1',
     items: [{ id: 'shoe', price: 250000, quantity: 1 }],
     total: 280000,
+    idempotencyKey: 'order-attempt-1',
   })).unwrap();
   assert.equal(created.id, 'order-1');
+  assert.equal(receivedIdempotencyKey, 'order-attempt-1');
 
   // Chờ refetch tự động do invalidatesTags
   await new Promise((r) => setTimeout(r, 20));
@@ -65,7 +70,6 @@ test('gọi GET, POST, PATCH đơn hàng qua Fetch và tự động làm mới c
   const updated = await store.dispatch(ordersApi.endpoints.updateOrderStatus.initiate({
     id: 'order-1',
     status: 'confirmed',
-    userId: 'user-1',
   })).unwrap();
   assert.equal(updated.status, 'confirmed');
 

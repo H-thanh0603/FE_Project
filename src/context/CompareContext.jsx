@@ -1,14 +1,18 @@
 import { createContext, useCallback, useContext, useMemo } from 'react';
-import useLocalStorage from '../hooks/useLocalStorage';
+import useAccountStorage from '../hooks/useAccountStorage';
 import { STORAGE_KEYS } from '../utils/constants';
 
 export const MAX_COMPARE = 4;
+const EMPTY_PRODUCT_IDS = [];
 
 const CompareContext = createContext(null);
 
 export function CompareProvider({ children }) {
   // Danh sách id sản phẩm đang so sánh, tối đa MAX_COMPARE
-  const [productIds, setProductIds] = useLocalStorage(STORAGE_KEYS.COMPARE, []);
+  const [productIds, setProductIds] = useAccountStorage(
+    STORAGE_KEYS.COMPARE,
+    EMPTY_PRODUCT_IDS,
+  );
 
   const isComparing = useCallback((productId) => productIds.includes(productId), [productIds]);
   const isFull = productIds.length >= MAX_COMPARE;

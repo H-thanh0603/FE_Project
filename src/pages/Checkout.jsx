@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -6,12 +6,10 @@ import { useAddresses } from '../context/AddressContext';
 import { useNotifications } from '../context/NotificationContext';
 import { useCreateOrderMutation } from '../services/ordersApi';
 import {
-  SHIPPING_METHODS,
-  calculateShippingCost,
-  getShippingMethod,
-} from '../services/cartService';
-import useCatalog from '../hooks/useCatalog';
-import { deductStockForItems, validateStockForItems } from '../services/stockService';
+  useCreateInventoryReservationMutation,
+  useGetCheckoutQuoteQuery,
+} from '../services/checkoutApi';
+import { SHIPPING_METHODS } from '../services/cartService';
 import CouponInput from '../components/cart/CouponInput/CouponInput';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import formatPrice from '../utils/formatPrice';
@@ -28,7 +26,7 @@ const PAYMENT_METHODS = [
   {
     id: 'bank-transfer',
     name: 'Chuyển khoản ngân hàng',
-    description: 'Chuyển khoản trực tiếp qua tài khoản ngân hàng (mô phỏng).',
+    description: 'Chuyển khoản trực tiếp qua tài khoản ngân hàng.',
   },
 ];
 const CHECKOUT_STEPS = [
@@ -46,20 +44,16 @@ function getCustomerError(form) {
 }
 
 export default function Checkout() {
-  const { getProductById } = useCatalog();
   useDocumentTitle('Thanh toán');
   const {
     items,
-    total,
-    clearCart,
-    coupon,
-    discount,
     isCartLoading,
     isCartError,
     cartError,
     refetchCart,
   } = useCart();
   const { user } = useAuth();
+  const ownerId = user ? user.id ?? user.email.toLowerCase() : null;
   const { addresses, loading: addressesLoading } = useAddresses();
   const { pushNotification } = useNotifications();
   const defaultAddress = addresses.find((address) => address.isDefault);
@@ -75,9 +69,38 @@ export default function Checkout() {
   const [step, setStep] = useState('details');
   const [shippingId, setShippingId] = useState('standard');
   const [paymentId, setPaymentId] = useState('cod');
+  const [simulatedPaymentResult, setSimulatedPaymentResult] = useState('success');
   const [error, setError] = useState('');
   const [placedOrder, setPlacedOrder] = useState(null);
+  const [createReservation] = useCreateInventoryReservationMutation();
   const [createOrder, { isLoading: isPlacing }] = useCreateOrderMutation();
+  const {
+    currentData: checkoutQuote,
+    isFetching: isQuoteLoading,
+    isError: isQuoteError,
+    refetch: refetchQuote,
+  } = useGetCheckoutQuoteQuery(
+    { ownerId, shippingId },
+    { skip: !ownerId || isCartLoading || !items.length },
+  );
+  const reservationKeyRef = useRef('');
+  const orderKeyRef = useRef('');
+  if (!reservationKeyRef.current) reservationKeyRef.current = crypto.randomUUID();
+  if (!orderKeyRef.current) orderKeyRef.current = crypto.randomUUID();
+  const orderKeyFingerprint = JSON.stringify([
+    checkoutQuote?.fingerprint,
+    form.name,
+    form.phone,
+    form.email,
+    form.address,
+    paymentId,
+  ]);
+  useEffect(() => {
+    reservationKeyRef.current = crypto.randomUUID();
+  }, [checkoutQuote?.fingerprint]);
+  useEffect(() => {
+    orderKeyRef.current = crypto.randomUUID();
+  }, [orderKeyFingerprint]);
 
   useEffect(() => {
     if (addressesLoading || hasSelectedAddress || !defaultAddress) return;
@@ -90,10 +113,12 @@ export default function Checkout() {
     }));
   }, [addressesLoading, defaultAddress, hasSelectedAddress]);
 
-  const shippingMethod = getShippingMethod(shippingId);
-  const shippingCost = calculateShippingCost(total, shippingId);
+  const shippingMethod =
+    checkoutQuote?.shipping ?? SHIPPING_METHODS.find((method) => method.id === shippingId);
   const paymentMethod = PAYMENT_METHODS.find((method) => method.id === paymentId);
-  const orderTotal = Math.max(0, total - discount) + shippingCost;
+  const shippingCost = checkoutQuote?.shipping.cost;
+  const discount = checkoutQuote?.discount.amount ?? 0;
+  const orderTotal = checkoutQuote?.total;
 
   const setField = (field) => (event) => {
     setForm((previous) => ({ ...previous, [field]: event.target.value }));
@@ -150,42 +175,31 @@ export default function Checkout() {
       setStep('payment');
       return;
     }
-
-    const stockCheck = validateStockForItems(items, getProductById);
-    if (!stockCheck.ok) {
-      const detail = stockCheck.shortages
-        .map((s) => `${s.name} (size ${s.size}: còn ${s.available}, đang chọn ${s.requested})`)
-        .join('; ');
-      setError(`Số lượng vượt tồn kho hiện có: ${detail}. Vui lòng điều chỉnh giỏ hàng.`);
+    if (!checkoutQuote || isQuoteLoading || isQuoteError) {
+      setError('Chưa xác nhận được giá và tồn kho từ API. Vui lòng thử tải lại báo giá.');
+      if (isQuoteError) refetchQuote();
       return;
     }
 
-    const ownerId = user ? user.id ?? user.email.toLowerCase() : null;
     try {
+      const reservation = await createReservation({
+        ownerId,
+        shippingId,
+        quoteFingerprint: checkoutQuote.fingerprint,
+        idempotencyKey: reservationKeyRef.current,
+      }).unwrap();
       const newOrder = await createOrder({
-        ...(ownerId ? { userId: ownerId } : {}),
+        reservationId: reservation.reservationId,
+        shippingId,
         customer: { ...form },
-        items: [...items],
-        subtotal: total,
-        discount: {
-          code: coupon?.code ?? null,
-          amount: discount,
-        },
-        shipping: {
-          id: shippingMethod.id,
-          name: shippingMethod.name,
-          cost: shippingCost,
-        },
         payment: {
           id: paymentMethod.id,
-          name: paymentMethod.name,
-          simulated: true,
+          ...(paymentMethod.id === 'bank-transfer'
+            ? { simulatedResult: simulatedPaymentResult }
+            : {}),
         },
-        total: orderTotal,
-        status: 'pending',
+        idempotencyKey: orderKeyRef.current,
       }).unwrap();
-      deductStockForItems(items, getProductById);
-      await clearCart();
       setError('');
       setPlacedOrder(newOrder);
       pushNotification({
@@ -195,6 +209,7 @@ export default function Checkout() {
       });
     } catch (err) {
       setError(err?.data?.error || 'Không thể tạo đơn hàng lúc này. Vui lòng thử lại.');
+      if (err?.status === 409) refetchQuote();
     }
   };
 
@@ -204,10 +219,19 @@ export default function Checkout() {
         <div className="page page-narrow checkout-success">
           <div className="order-success">
             <span className="icon order-success-icon">check_circle</span>
-            <h1 className="section-title">Đặt Hàng Thành Công</h1>
+            <h1 className="section-title">
+              {placedOrder.payment?.status === 'failed'
+                ? 'Đơn Hàng Đã Tạo · Thanh Toán Thất Bại'
+                : 'Đặt Hàng Thành Công'}
+            </h1>
             <p>
               Mã đơn hàng của bạn: <strong>{placedOrder.id}</strong>
             </p>
+            {placedOrder.payment?.status === 'failed' && (
+              <p className="page-note">
+                Đơn hàng đã được tạo nhưng thanh toán chưa thành công.
+              </p>
+            )}
             <div className="order-success-actions">
               <Link to="/orders" className="btn btn--outline">Xem đơn hàng</Link>
               <Link to="/products" className="btn btn--dark">Tiếp tục mua sắm</Link>
@@ -260,7 +284,7 @@ export default function Checkout() {
     <div className="container">
       <div className="page checkout-page">
         <div>
-          <div className="eyebrow">Đặt hàng mô phỏng</div>
+          <div className="eyebrow">Đặt hàng</div>
           <h1 className="section-title">Thanh Toán</h1>
         </div>
 
@@ -284,6 +308,17 @@ export default function Checkout() {
         <div className="checkout-layout">
           <div className="checkout-main">
             {error && <p className="form-error" role="alert">{error}</p>}
+            {isQuoteLoading && (
+              <p className="page-note" role="status">Đang xác minh giá và tồn kho với fake API...</p>
+            )}
+            {isQuoteError && (
+              <p className="form-error" role="alert">
+                Không lấy được báo giá từ API.{' '}
+                <button type="button" className="address-text-button" onClick={refetchQuote}>
+                  Thử lại
+                </button>
+              </p>
+            )}
 
             {step === 'details' && (
               <section className="checkout-section">
@@ -379,7 +414,9 @@ export default function Checkout() {
                   <fieldset className="checkout-choice-group">
                     <legend>Phương thức vận chuyển</legend>
                     {SHIPPING_METHODS.map((method) => {
-                      const cost = calculateShippingCost(total, method.id);
+                      const option = checkoutQuote?.shippingOptions.find(
+                        (entry) => entry.id === method.id,
+                      );
                       return (
                         <label key={method.id} className="checkout-choice">
                           <input
@@ -391,7 +428,9 @@ export default function Checkout() {
                           />
                           <span className="checkout-choice-copy">
                             <strong>
-                              {method.name} — {cost === 0 ? 'Miễn phí' : formatPrice(cost)}
+                              {method.name} — {option
+                                ? option.cost === 0 ? 'Miễn phí' : formatPrice(option.cost)
+                                : 'Đang tính...'}
                             </strong>
                             {method.description && <span>{method.description}</span>}
                           </span>
@@ -419,6 +458,34 @@ export default function Checkout() {
                     ))}
                   </fieldset>
 
+                  {paymentId === 'bank-transfer' && (
+                    <fieldset className="checkout-choice-group">
+                      <legend>Kết quả thanh toán online</legend>
+                      <label htmlFor="simulated-payment-success" className="checkout-choice">
+                        <input
+                          id="simulated-payment-success"
+                          type="radio"
+                          name="simulated-payment-result"
+                          value="success"
+                          checked={simulatedPaymentResult === 'success'}
+                          onChange={() => setSimulatedPaymentResult('success')}
+                        />
+                        <span className="checkout-choice-copy">Thành công</span>
+                      </label>
+                      <label htmlFor="simulated-payment-failed" className="checkout-choice">
+                        <input
+                          id="simulated-payment-failed"
+                          type="radio"
+                          name="simulated-payment-result"
+                          value="failed"
+                          checked={simulatedPaymentResult === 'failed'}
+                          onChange={() => setSimulatedPaymentResult('failed')}
+                        />
+                        <span className="checkout-choice-copy">Thất bại</span>
+                      </label>
+                    </fieldset>
+                  )}
+
                   <div className="checkout-actions">
                     <button
                       type="button"
@@ -439,7 +506,7 @@ export default function Checkout() {
               <section className="checkout-section">
                 <div>
                   <h2 className="checkout-section-title">Xác Nhận Đơn Hàng</h2>
-                  <p className="page-note">Kiểm tra lại thông tin trước khi đặt đơn mô phỏng.</p>
+                  <p className="page-note">Kiểm tra lại thông tin trước khi đặt hàng.</p>
                 </div>
 
                 <div className="checkout-review">
@@ -472,11 +539,15 @@ export default function Checkout() {
                     </div>
                     <p>
                       Giao hàng: {shippingMethod.name} (
-                      {shippingCost === 0 ? 'Miễn phí' : formatPrice(shippingCost)})
+                      {checkoutQuote
+                        ? shippingCost === 0 ? 'Miễn phí' : formatPrice(shippingCost)
+                        : 'Đang xác minh...'})
                     </p>
                     <p>Thanh toán: {paymentMethod.name}</p>
                     {paymentMethod.description && <p>{paymentMethod.description}</p>}
-                    <p className="checkout-simulation-note">Phương thức thanh toán chỉ được mô phỏng.</p>
+                    {paymentId === 'bank-transfer' && (
+                      <p>Kết quả thanh toán: {simulatedPaymentResult === 'success' ? 'Thành công' : 'Thất bại'}</p>
+                    )}
                   </div>
                 </div>
               </section>
@@ -510,23 +581,36 @@ export default function Checkout() {
                 ))}
               </ul>
               <div className="checkout-coupon">
-                <CouponInput />
+                <CouponInput discountAmount={checkoutQuote?.discount.amount ?? null} />
               </div>
               <div className="checkout-totals">
-                <p><span>Tạm tính</span><strong>{formatPrice(total)}</strong></p>
+                <p>
+                  <span>Tạm tính</span>
+                  <strong>
+                    {checkoutQuote ? formatPrice(checkoutQuote.subtotal) : 'Đang xác minh...'}
+                  </strong>
+                </p>
                 {discount > 0 && (
                   <p className="checkout-discount">
-                    <span>Giảm giá{coupon ? ` (${coupon.code})` : ''}</span>
+                    <span>
+                      Giảm giá{checkoutQuote?.discount.code
+                        ? ` (${checkoutQuote.discount.code})`
+                        : ''}
+                    </span>
                     <strong>-{formatPrice(discount)}</strong>
                   </p>
                 )}
                 <p>
                   <span>Vận chuyển ({shippingMethod.id === 'express' ? 'nhanh' : 'tiêu chuẩn'})</span>
-                  <strong>{shippingCost === 0 ? 'Miễn phí' : formatPrice(shippingCost)}</strong>
+                  <strong>
+                    {checkoutQuote
+                      ? shippingCost === 0 ? 'Miễn phí' : formatPrice(shippingCost)
+                      : 'Đang xác minh...'}
+                  </strong>
                 </p>
                 <p className="checkout-grand-total">
                   <span>Tổng thanh toán</span>
-                  <strong>{formatPrice(orderTotal)}</strong>
+                  <strong>{checkoutQuote ? formatPrice(orderTotal) : 'Đang xác minh...'}</strong>
                 </p>
               </div>
             </aside>
@@ -552,10 +636,14 @@ export default function Checkout() {
             <button
               type="button"
               className="btn btn--red"
-              disabled={isPlacing}
+              disabled={isPlacing || isQuoteLoading || isQuoteError || !checkoutQuote}
               onClick={placeOrder}
             >
-              {isPlacing ? 'Đang gửi đơn hàng...' : 'Đặt hàng mô phỏng'}
+              {isPlacing
+                ? 'Đang giữ hàng và tạo đơn...'
+                : isQuoteLoading || !checkoutQuote
+                  ? 'Đang xác minh giá và tồn kho...'
+                  : 'Đặt hàng'}
             </button>
           </div>
         )}

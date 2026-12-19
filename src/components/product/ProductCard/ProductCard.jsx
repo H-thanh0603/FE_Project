@@ -63,11 +63,17 @@ export default function ProductCard({ product, onQuickView }) {
           </button>
           <button
             type="button"
-            aria-label={comparing ? `Bỏ so sánh ${product.name}` : `So sánh ${product.name}`}
+            aria-label={comparing
+              ? `Bỏ ${product.name} khỏi mục so sánh`
+              : `Thêm ${product.name} vào mục so sánh`}
             aria-pressed={comparing}
             className={`fav-btn compare-btn${comparing ? ' active' : ''}`}
             disabled={!comparing && isFull}
-            title={!comparing && isFull ? `Chỉ so sánh tối đa ${MAX_COMPARE} sản phẩm` : undefined}
+            title={comparing
+              ? 'Bỏ khỏi mục so sánh'
+              : isFull
+                ? `Chỉ so sánh tối đa ${MAX_COMPARE} sản phẩm`
+                : 'Thêm vào mục so sánh'}
             onClick={() => toggleCompare(product.id)}
           >
             <span className="icon">compare_arrows</span>
@@ -131,6 +137,7 @@ export default function ProductCard({ product, onQuickView }) {
                 type="button"
                 className={`size-chip${size === s ? ' selected' : ''}${sOut ? ' is-out-of-stock' : ''}`}
                 title={sOut ? `Size ${s} - Hết hàng` : `Size ${s} - Còn ${stockMap[s]} đôi`}
+                aria-label={`Size ${s}: ${stockMap[s] ?? 0} đôi`}
                 onClick={() => setSize(s)}
               >
                 {s}

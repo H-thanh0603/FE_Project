@@ -7,12 +7,13 @@ import './CouponInput.css';
 /**
  * Ô nhập mã giảm giá (mô phỏng). Khi đã áp dụng thì hiển thị mã và số tiền tiết kiệm.
  */
-export default function CouponInput() {
-  const { coupon, discount, applyCoupon, removeCoupon } = useCart();
+export default function CouponInput({ discountAmount }) {
+  const { coupon, discount: cartDiscount, applyCoupon, removeCoupon } = useCart();
   const { showToast } = useToast();
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const displayDiscount = discountAmount === undefined ? cartDiscount : discountAmount;
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -39,7 +40,9 @@ export default function CouponInput() {
         <span className="coupon-applied-copy">
           <strong>{coupon.code}</strong>
           <span className="coupon-applied-note">
-            {coupon.label} · Tiết kiệm {formatPrice(discount)}
+            {coupon.label} · Tiết kiệm {displayDiscount == null
+              ? 'Đang xác minh...'
+              : formatPrice(displayDiscount)}
           </span>
         </span>
         <button

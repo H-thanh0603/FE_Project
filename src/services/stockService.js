@@ -31,16 +31,24 @@ function hashString(str) {
   return hash;
 }
 
+function hasSize(product, size) {
+  return Array.isArray(product?.sizes) && product.sizes.includes(size);
+}
+
+function normalizeClientStock(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
+  return Math.max(0, Math.trunc(value));
+}
+
 /**
  * Tính tồn kho mặc định ổn định theo (product, size) nếu products.json chưa khai báo stockBySize.
  * Đảm bảo có phân bố tự nhiên (hết hàng / sắp hết / còn hàng) và luôn có ít nhất 1 size còn hàng.
  */
 function getBaseSizeStock(product, size) {
-  if (!product) return 0;
-  if (product.stockBySize && typeof product.stockBySize[size] === 'number') {
-    return Math.max(0, product.stockBySize[size]);
-  }
-  const sizes = product.sizes ?? [];
+  if (!product || !hasSize(product, size)) return 0;
+  const stockBySize = normalizeClientStock(product.stockBySize?.[size]);
+  if (stockBySize !== null) return stockBySize;
+  const sizes = product.sizes;
   const sizeIndex = sizes.indexOf(size);
   const seed = hashString(`${product.id}:${size}`);
   // Cho tối đa 1 size ở cuối/giữa hết hàng để mô phỏng trải nghiệm "báo khi có hàng"
@@ -53,12 +61,13 @@ function getBaseSizeStock(product, size) {
 }
 
 export function getSizeStock(product, size) {
-  if (!product || size == null) return 0;
+  if (!product || size == null || !hasSize(product, size)) return 0;
+  const stockBySize = normalizeClientStock(product.stockBySize?.[size]);
+  if (stockBySize !== null) return stockBySize;
   const overrides = readJson(STORAGE_KEYS.STOCK_OVERRIDES, {});
   const key = `${product.id}:${size}`;
-  if (typeof overrides[key] === 'number') {
-    return Math.max(0, overrides[key]);
-  }
+  const override = normalizeClientStock(overrides[key]);
+  if (override !== null) return override;
   return getBaseSizeStock(product, size);
 }
 
@@ -71,98 +80,46 @@ export function getProductStockMap(product) {
   return map;
 }
 
-/**
- * Trừ tồn kho mô phỏng sau khi đặt hàng thành công.
- */
-export function deductStockForItems(items, productLookup) {
-  if (!Array.isArray(items) || items.length === 0) return;
-  const overrides = readJson(STORAGE_KEYS.STOCK_OVERRIDES, {});
-  items.forEach((item) => {
-    if (!item?.id || item.size == null) return;
-    const key = `${item.id}:${item.size}`;
-    const product = productLookup ? productLookup(item.id) : null;
-    const current =
-      typeof overrides[key] === 'number'
-        ? overrides[key]
-        : product
-          ? getBaseSizeStock(product, item.size)
-          : 5;
-    overrides[key] = Math.max(0, current - (item.quantity || 1));
-  });
-  writeJson(STORAGE_KEYS.STOCK_OVERRIDES, overrides);
+function normalizeEmail(email) {
+  return typeof email === 'string' ? email.trim().toLowerCase() : '';
 }
 
-/**
- * Hoàn lại tồn kho mô phỏng khi hủy đơn hàng.
- */
-export function restoreStockForItems(items, productLookup) {
-  if (!Array.isArray(items) || items.length === 0) return;
-  const overrides = readJson(STORAGE_KEYS.STOCK_OVERRIDES, {});
-  items.forEach((item) => {
-    if (!item?.id || item.size == null) return;
-    const key = `${item.id}:${item.size}`;
-    const product = productLookup ? productLookup(item.id) : null;
-    const current =
-      typeof overrides[key] === 'number'
-        ? overrides[key]
-        : product
-          ? getBaseSizeStock(product, item.size)
-          : 0;
-    overrides[key] = current + (item.quantity || 1);
-  });
-  writeJson(STORAGE_KEYS.STOCK_OVERRIDES, overrides);
+function getRestockStorageKey(email) {
+  return `${STORAGE_KEYS.RESTOCK_SUBSCRIPTIONS}:${encodeURIComponent(email)}`;
 }
 
-/**
- * Kiểm tra toàn bộ danh sách món trong giỏ có vượt tồn kho theo (id, size) hay không.
- */
-export function validateStockForItems(items, productLookup) {
-  if (!Array.isArray(items) || items.length === 0) {
-    return { ok: true, shortages: [] };
-  }
-  const grouped = new Map();
-  items.forEach((item) => {
-    if (!item?.id || item.size == null) return;
-    const key = `${item.id}:${item.size}`;
-    const prev = grouped.get(key);
-    grouped.set(key, {
-      id: item.id,
-      name: item.name ?? item.id,
-      size: item.size,
-      requested: (prev?.requested ?? 0) + (item.quantity || 0),
-    });
-  });
+export function getRestockSubscriptions(email) {
+  const normalizedEmail = normalizeEmail(email);
+  if (!normalizedEmail) return [];
+  const stored = readJson(getRestockStorageKey(normalizedEmail), null);
+  if (Array.isArray(stored)) return stored;
 
-  const shortages = [];
-  grouped.forEach((entry) => {
-    const product = productLookup ? productLookup(entry.id) : null;
-    if (!product) {
-      shortages.push({ ...entry, available: 0 });
-      return;
-    }
-    const available = getSizeStock(product, entry.size);
-    if (entry.requested > available) {
-      shortages.push({ ...entry, available });
-    }
-  });
-
-  return { ok: shortages.length === 0, shortages };
+  const legacy = readJson(STORAGE_KEYS.RESTOCK_SUBSCRIPTIONS, []);
+  return Array.isArray(legacy)
+    ? legacy.filter((entry) => normalizeEmail(entry.email) === normalizedEmail)
+    : [];
 }
 
-export function getRestockSubscriptions() {
-  return readJson(STORAGE_KEYS.RESTOCK_SUBSCRIPTIONS, []);
-}
-
-export function isSubscribedRestock(productId, size) {
-  return getRestockSubscriptions().some(
-    (entry) => entry.productId === productId && entry.size === size,
+export function isSubscribedRestock(productId, size, email) {
+  const normalizedEmail = normalizeEmail(email);
+  if (!normalizedEmail) return false;
+  return getRestockSubscriptions(normalizedEmail).some(
+    (entry) =>
+      entry.productId === productId &&
+      entry.size === size &&
+      normalizeEmail(entry.email) === normalizedEmail,
   );
 }
 
 export function subscribeRestock({ productId, size, email }) {
-  const list = getRestockSubscriptions();
+  const normalizedEmail = normalizeEmail(email);
+  if (!normalizedEmail) return { ok: false, error: 'Email không hợp lệ.' };
+  const list = getRestockSubscriptions(normalizedEmail);
   const exists = list.some(
-    (entry) => entry.productId === productId && entry.size === size,
+    (entry) =>
+      entry.productId === productId &&
+      entry.size === size &&
+      normalizeEmail(entry.email) === normalizedEmail,
   );
   if (exists) {
     return { ok: true, alreadySubscribed: true };
@@ -171,11 +128,11 @@ export function subscribeRestock({ productId, size, email }) {
     {
       productId,
       size,
-      email: email.trim(),
+      email: normalizedEmail,
       createdAt: new Date().toISOString(),
     },
     ...list,
   ];
-  writeJson(STORAGE_KEYS.RESTOCK_SUBSCRIPTIONS, next);
+  writeJson(getRestockStorageKey(normalizedEmail), next);
   return { ok: true, alreadySubscribed: false };
 }
