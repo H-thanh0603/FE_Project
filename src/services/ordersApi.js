@@ -52,6 +52,21 @@ export const ordersApi = catalogApi.injectEndpoints({
         'Products',
       ],
     }),
+    payOrder: builder.mutation({
+      query: ({ id, methodId, simulatedResult }) => ({
+        url: `orders/${encodeURIComponent(id)}/payments`,
+        method: 'POST',
+        body: {
+          ...(methodId ? { methodId } : {}),
+          simulatedResult,
+        },
+      }),
+      invalidatesTags: (_result, _error, { id }) => [
+        { type: 'Order', id },
+        { type: 'Order', id: 'LIST' },
+        { type: 'Notification', id: 'LIST' },
+      ],
+    }),
     requestOrderReturn: builder.mutation({
       query: ({ id, reason }) => ({
         url: `orders/${encodeURIComponent(id)}/return-request`,
@@ -72,5 +87,6 @@ export const {
   useGetOrderByIdQuery,
   useCreateOrderMutation,
   useUpdateOrderStatusMutation,
+  usePayOrderMutation,
   useRequestOrderReturnMutation,
 } = ordersApi;

@@ -5,16 +5,33 @@ import QuickViewModal from '../product/QuickViewModal/QuickViewModal';
 
 const MAX_FEATURED = 8;
 
+function compareBestsellers(a, b) {
+  const soldDiff = (b.soldCount ?? 0) - (a.soldCount ?? 0);
+  if (soldDiff !== 0) return soldDiff;
+  const tagDiff =
+    (b.tags?.includes('bestseller') ? 1 : 0) - (a.tags?.includes('bestseller') ? 1 : 0);
+  if (tagDiff !== 0) return tagDiff;
+  const ratingDiff = (b.rating ?? 0) - (a.rating ?? 0);
+  if (ratingDiff !== 0) return ratingDiff;
+  const reviewDiff = (b.reviews ?? 0) - (a.reviews ?? 0);
+  if (reviewDiff !== 0) return reviewDiff;
+  return String(a.name ?? '').localeCompare(String(b.name ?? ''), 'vi');
+}
+
 export default function FeaturedProducts({ featured, products }) {
   const tabs = featured.tabs ?? [];
   const [tab, setTab] = useState(tabs[0]?.id ?? 'new');
   const [quickViewProduct, setQuickViewProduct] = useState(null);
   const tabRefs = useRef({});
 
-  const filtered = useMemo(
-    () => products.filter((product) => product.tags?.includes(tab)),
-    [products, tab],
-  );
+  const filtered = useMemo(() => {
+    if (tab === 'bestseller') {
+      return products
+        .filter((product) => product.tags?.includes('bestseller') || (product.soldCount ?? 0) > 0)
+        .sort(compareBestsellers);
+    }
+    return products.filter((product) => product.tags?.includes(tab));
+  }, [products, tab]);
   const visibleProducts = filtered.slice(0, MAX_FEATURED);
   const emptyText = featured.emptyText || 'Chưa có sản phẩm trong nhóm này.';
 

@@ -8,26 +8,22 @@ import {
   useCreateInventoryReservationMutation,
   useGetCheckoutQuoteQuery,
 } from '../services/checkoutApi';
+import {
+  PAYMENT_METHOD_IDS,
+  PAYMENT_METHODS,
+  PAYMENT_STATUS,
+  getPaymentMethod,
+  isOnlinePaymentMethod,
+} from '../services/paymentService';
 import { SHIPPING_METHODS } from '../services/cartService';
 import CouponInput from '../components/cart/CouponInput/CouponInput';
+import PaymentSandboxModal from '../components/checkout/PaymentSandboxModal/PaymentSandboxModal';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import formatPrice from '../utils/formatPrice';
 import { isEmail, isPhone, isNotEmpty } from '../utils/validators';
 import Loading from '../components/common/Loading/Loading';
 
 const EMPTY_FORM = { name: '', phone: '', email: '', address: '' };
-const PAYMENT_METHODS = [
-  {
-    id: 'cod',
-    name: 'Thanh toán khi nhận hàng (COD)',
-    description: 'Thanh toán trực tiếp cho đơn vị giao hàng.',
-  },
-  {
-    id: 'bank-transfer',
-    name: 'Chuyển khoản ngân hàng',
-    description: 'Chuyển khoản trực tiếp qua tài khoản ngân hàng.',
-  },
-];
 const CHECKOUT_STEPS = [
   { id: 'details', label: 'Thông tin nhận hàng' },
   { id: 'payment', label: 'Giao hàng & thanh toán' },
@@ -66,8 +62,10 @@ export default function Checkout() {
   }));
   const [step, setStep] = useState('details');
   const [shippingId, setShippingId] = useState('standard');
-  const [paymentId, setPaymentId] = useState('cod');
-  const [simulatedPaymentResult, setSimulatedPaymentResult] = useState('success');
+  const [paymentId, setPaymentId] = useState(PAYMENT_METHOD_IDS.COD);
+  const [activeReservation, setActiveReservation] = useState(null);
+  const [isSandboxOpen, setIsSandboxOpen] = useState(false);
+  const [isReserving, setIsReserving] = useState(false);
   const [error, setError] = useState('');
   const [placedOrder, setPlacedOrder] = useState(null);
   const [createReservation] = useCreateInventoryReservationMutation();
@@ -82,23 +80,12 @@ export default function Checkout() {
     { skip: !ownerId || isCartLoading || !items.length },
   );
   const reservationKeyRef = useRef('');
-  const orderKeyRef = useRef('');
+  const orderAttemptRef = useRef({ key: '', signature: '' });
   if (!reservationKeyRef.current) reservationKeyRef.current = crypto.randomUUID();
-  if (!orderKeyRef.current) orderKeyRef.current = crypto.randomUUID();
-  const orderKeyFingerprint = JSON.stringify([
-    checkoutQuote?.fingerprint,
-    form.name,
-    form.phone,
-    form.email,
-    form.address,
-    paymentId,
-  ]);
   useEffect(() => {
     reservationKeyRef.current = crypto.randomUUID();
+    setActiveReservation(null);
   }, [checkoutQuote?.fingerprint]);
-  useEffect(() => {
-    orderKeyRef.current = crypto.randomUUID();
-  }, [orderKeyFingerprint]);
 
   useEffect(() => {
     if (addressesLoading || hasSelectedAddress || !defaultAddress) return;
@@ -113,7 +100,7 @@ export default function Checkout() {
 
   const shippingMethod =
     checkoutQuote?.shipping ?? SHIPPING_METHODS.find((method) => method.id === shippingId);
-  const paymentMethod = PAYMENT_METHODS.find((method) => method.id === paymentId);
+  const paymentMethod = getPaymentMethod(paymentId);
   const shippingCost = checkoutQuote?.shipping.cost;
   const discount = checkoutQuote?.discount.amount ?? 0;
   const orderTotal = checkoutQuote?.total;
@@ -160,8 +147,77 @@ export default function Checkout() {
     setStep('review');
   };
 
+  const getOrderIdempotencyKey = (reservationId, methodId, simulatedResult) => {
+    const signature = JSON.stringify([
+      reservationId,
+      shippingId,
+      form.name.trim(),
+      form.phone,
+      form.email.trim().toLowerCase(),
+      form.address.trim(),
+      methodId,
+      simulatedResult ?? null,
+    ]);
+    if (orderAttemptRef.current.signature !== signature || !orderAttemptRef.current.key) {
+      orderAttemptRef.current = { key: crypto.randomUUID(), signature };
+    }
+    return orderAttemptRef.current.key;
+  };
+
+  const ensureReservation = async () => {
+    if (
+      activeReservation &&
+      activeReservation.fingerprint === checkoutQuote.fingerprint &&
+      activeReservation.expiresAt > Date.now()
+    ) {
+      return activeReservation;
+    }
+    setIsReserving(true);
+    try {
+      const reservation = await createReservation({
+        ownerId,
+        shippingId,
+        quoteFingerprint: checkoutQuote.fingerprint,
+        idempotencyKey: reservationKeyRef.current,
+      }).unwrap();
+      const stored = {
+        reservationId: reservation.reservationId,
+        expiresAt: reservation.expiresAt,
+        fingerprint: checkoutQuote.fingerprint,
+      };
+      setActiveReservation(stored);
+      return stored;
+    } finally {
+      setIsReserving(false);
+    }
+  };
+
+  const submitOrder = async (reservation, simulatedResult, overrideMethodId) => {
+    const methodId = overrideMethodId ?? paymentMethod.id;
+    const isOnline = isOnlinePaymentMethod(methodId);
+    const idempotencyKey = getOrderIdempotencyKey(
+      reservation.reservationId,
+      methodId,
+      isOnline ? simulatedResult : undefined,
+    );
+    const newOrder = await createOrder({
+      reservationId: reservation.reservationId,
+      shippingId,
+      customer: { ...form },
+      payment: {
+        id: methodId,
+        ...(isOnline ? { simulatedResult } : {}),
+      },
+      idempotencyKey,
+    }).unwrap();
+    setIsSandboxOpen(false);
+    setActiveReservation(null);
+    setError('');
+    setPlacedOrder(newOrder);
+  };
+
   const placeOrder = async () => {
-    if (isPlacing) return;
+    if (isPlacing || isReserving) return;
     const validationError = getCustomerError(form);
     if (validationError) {
       setError(validationError);
@@ -180,53 +236,77 @@ export default function Checkout() {
     }
 
     try {
-      const reservation = await createReservation({
-        ownerId,
-        shippingId,
-        quoteFingerprint: checkoutQuote.fingerprint,
-        idempotencyKey: reservationKeyRef.current,
-      }).unwrap();
-      const newOrder = await createOrder({
-        reservationId: reservation.reservationId,
-        shippingId,
-        customer: { ...form },
-        payment: {
-          id: paymentMethod.id,
-          ...(paymentMethod.id === 'bank-transfer'
-            ? { simulatedResult: simulatedPaymentResult }
-            : {}),
-        },
-        idempotencyKey: orderKeyRef.current,
-      }).unwrap();
-      setError('');
-      setPlacedOrder(newOrder);
+      const reservation = await ensureReservation();
+      if (isOnlinePaymentMethod(paymentMethod.id)) {
+        setError('');
+        setIsSandboxOpen(true);
+        return;
+      }
+      await submitOrder(reservation);
     } catch (err) {
       setError(err?.data?.error || 'Không thể tạo đơn hàng lúc này. Vui lòng thử lại.');
-      if (err?.status === 409) refetchQuote();
+      if (err?.status === 409 || err?.status === 410) {
+        setActiveReservation(null);
+        refetchQuote();
+      }
+    }
+  };
+
+  const handleSandboxResult = async (result, chosenMethodId) => {
+    if (!activeReservation) return;
+    try {
+      setPaymentId(chosenMethodId);
+      await submitOrder(activeReservation, result, chosenMethodId);
+    } catch (err) {
+      setIsSandboxOpen(false);
+      setError(err?.data?.error || 'Không thể hoàn tất giao dịch lúc này. Vui lòng thử lại.');
+      if (err?.status === 409 || err?.status === 410) {
+        setActiveReservation(null);
+        refetchQuote();
+      }
     }
   };
 
   if (placedOrder) {
+    const paymentStatus = placedOrder.payment?.status;
+    const isFailed = paymentStatus === PAYMENT_STATUS.FAILED;
+    const isPending = paymentStatus === PAYMENT_STATUS.PENDING;
     return (
       <div className="container checkout-success-container">
         <div className="page page-narrow checkout-success">
           <div className="order-success">
-            <span className="icon order-success-icon">check_circle</span>
+            <span className="icon order-success-icon">
+              {isFailed ? 'error' : isPending ? 'schedule' : 'check_circle'}
+            </span>
             <h1 className="section-title">
-              {placedOrder.payment?.status === 'failed'
+              {isFailed
                 ? 'Đơn Hàng Đã Tạo · Thanh Toán Thất Bại'
-                : 'Đặt Hàng Thành Công'}
+                : isPending
+                  ? 'Đơn Hàng Đã Tạo · Chờ Thanh Toán'
+                  : 'Đặt Hàng Thành Công'}
             </h1>
             <p>
               Mã đơn hàng của bạn: <strong>{placedOrder.id}</strong>
             </p>
-            {placedOrder.payment?.status === 'failed' && (
+            {placedOrder.payment?.transactionId && (
               <p className="page-note">
-                Đơn hàng đã được tạo nhưng thanh toán chưa thành công.
+                Mã giao dịch: <strong>{placedOrder.payment.transactionId}</strong>
+              </p>
+            )}
+            {isFailed && (
+              <p className="page-note">
+                Thanh toán chưa thành công. Bạn có thể thanh toán lại ngay trong trang chi tiết đơn hàng.
+              </p>
+            )}
+            {isPending && (
+              <p className="page-note">
+                Đơn hàng đang chờ thanh toán online. Bạn có thể hoàn tất thanh toán trong trang chi tiết đơn hàng.
               </p>
             )}
             <div className="order-success-actions">
-              <Link to="/orders" className="btn btn--outline">Xem đơn hàng</Link>
+              <Link to={`/orders/${encodeURIComponent(placedOrder.id)}`} className="btn btn--outline">
+                {isFailed || isPending ? 'Thanh toán đơn này' : 'Xem chi tiết đơn'}
+              </Link>
               <Link to="/products" className="btn btn--dark">Tiếp tục mua sắm</Link>
             </div>
           </div>
@@ -451,34 +531,6 @@ export default function Checkout() {
                     ))}
                   </fieldset>
 
-                  {paymentId === 'bank-transfer' && (
-                    <fieldset className="checkout-choice-group">
-                      <legend>Kết quả thanh toán online</legend>
-                      <label htmlFor="simulated-payment-success" className="checkout-choice">
-                        <input
-                          id="simulated-payment-success"
-                          type="radio"
-                          name="simulated-payment-result"
-                          value="success"
-                          checked={simulatedPaymentResult === 'success'}
-                          onChange={() => setSimulatedPaymentResult('success')}
-                        />
-                        <span className="checkout-choice-copy">Thành công</span>
-                      </label>
-                      <label htmlFor="simulated-payment-failed" className="checkout-choice">
-                        <input
-                          id="simulated-payment-failed"
-                          type="radio"
-                          name="simulated-payment-result"
-                          value="failed"
-                          checked={simulatedPaymentResult === 'failed'}
-                          onChange={() => setSimulatedPaymentResult('failed')}
-                        />
-                        <span className="checkout-choice-copy">Thất bại</span>
-                      </label>
-                    </fieldset>
-                  )}
-
                   <div className="checkout-actions">
                     <button
                       type="button"
@@ -538,8 +590,10 @@ export default function Checkout() {
                     </p>
                     <p>Thanh toán: {paymentMethod.name}</p>
                     {paymentMethod.description && <p>{paymentMethod.description}</p>}
-                    {paymentId === 'bank-transfer' && (
-                      <p>Kết quả thanh toán: {simulatedPaymentResult === 'success' ? 'Thành công' : 'Thất bại'}</p>
+                    {isOnlinePaymentMethod(paymentId) && (
+                      <p className="page-note">
+                        Sau khi bấm &ldquo;Tiến hành thanh toán&rdquo;, cổng thanh toán sẽ mở để bạn hoàn tất giao dịch.
+                      </p>
                     )}
                   </div>
                 </div>
@@ -629,18 +683,36 @@ export default function Checkout() {
             <button
               type="button"
               className="btn btn--red"
-              disabled={isPlacing || isQuoteLoading || isQuoteError || !checkoutQuote}
+              disabled={isPlacing || isReserving || isQuoteLoading || isQuoteError || !checkoutQuote}
               onClick={placeOrder}
             >
-              {isPlacing
-                ? 'Đang giữ hàng và tạo đơn...'
-                : isQuoteLoading || !checkoutQuote
-                  ? 'Đang xác minh giá và tồn kho...'
-                  : 'Đặt hàng'}
+              {isReserving
+                ? 'Đang giữ hàng...'
+                : isPlacing
+                  ? 'Đang tạo đơn hàng...'
+                  : isQuoteLoading || !checkoutQuote
+                    ? 'Đang xác minh giá và tồn kho...'
+                    : isOnlinePaymentMethod(paymentId)
+                      ? 'Tiến hành thanh toán'
+                      : 'Đặt hàng'}
             </button>
           </div>
         )}
       </div>
+
+      <PaymentSandboxModal
+        isOpen={isSandboxOpen}
+        onClose={() => setIsSandboxOpen(false)}
+        methodId={isOnlinePaymentMethod(paymentId) ? paymentId : PAYMENT_METHOD_IDS.BANK_TRANSFER}
+        onMethodChange={setPaymentId}
+        allowMethodSwitch
+        amount={orderTotal ?? 0}
+        referenceCode={activeReservation?.reservationId ?? 'KINETIC-ORDER'}
+        expiresAt={activeReservation?.expiresAt ?? null}
+        allowPending
+        isSubmitting={isPlacing}
+        onResult={handleSandboxResult}
+      />
     </div>
   );
 }

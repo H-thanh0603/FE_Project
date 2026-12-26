@@ -10,9 +10,18 @@ import {
 } from '../services/orderService';
 import {
   useGetOrderByIdQuery,
+  usePayOrderMutation,
   useRequestOrderReturnMutation,
   useUpdateOrderStatusMutation,
 } from '../services/ordersApi';
+import {
+  PAYMENT_METHOD_IDS,
+  PAYMENT_STATUS,
+  canRetryPayment,
+  getPaymentStatusLabel,
+  isOnlinePaymentMethod,
+} from '../services/paymentService';
+import PaymentSandboxModal from '../components/checkout/PaymentSandboxModal/PaymentSandboxModal';
 import useDocumentTitle from '../hooks/useDocumentTitle';
 import formatPrice from '../utils/formatPrice';
 
@@ -49,27 +58,62 @@ export default function OrderDetail() {
     refetch,
   } = useGetOrderByIdQuery({ id }, { skip: !id || !ownerId });
   const [updateOrderStatus, { isLoading: isUpdating }] = useUpdateOrderStatusMutation();
+  const [payOrder, { isLoading: isPaying }] = usePayOrderMutation();
   const [requestOrderReturn, { isLoading: isRequestingReturn }] = useRequestOrderReturnMutation();
   useDocumentTitle(order ? `Đơn hàng ${order.id}` : 'Chi tiết đơn hàng');
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [actionMessage, setActionMessage] = useState('');
   const [returnReason, setReturnReason] = useState('');
+  const [isPaymentModalOpen, setIsPaymentModalOpen] = useState(false);
+  const [retryMethodId, setRetryMethodId] = useState(PAYMENT_METHOD_IDS.BANK_TRANSFER);
   const { addItem } = useCart();
 
   useEffect(() => {
     setConfirmCancel(false);
     setActionMessage('');
     setReturnReason('');
+    setIsPaymentModalOpen(false);
   }, [id, ownerId]);
+
+  const handleOpenRetryPayment = () => {
+    const currentId = order?.payment?.id;
+    setRetryMethodId(
+      isOnlinePaymentMethod(currentId) ? currentId : PAYMENT_METHOD_IDS.BANK_TRANSFER,
+    );
+    setIsPaymentModalOpen(true);
+  };
+
+  const handleRetryPaymentResult = async (result, chosenMethodId) => {
+    try {
+      const updated = await payOrder({
+        id,
+        methodId: chosenMethodId,
+        simulatedResult: result,
+      }).unwrap();
+      setIsPaymentModalOpen(false);
+      setActionMessage(
+        updated.payment?.status === PAYMENT_STATUS.PAID
+          ? `Thanh toán thành công (mã GD ${updated.payment.transactionId}).`
+          : 'Thanh toán chưa thành công. Bạn có thể thử lại bất cứ lúc nào.',
+      );
+    } catch (err) {
+      setIsPaymentModalOpen(false);
+      setActionMessage(err?.data?.error || 'Không thể xử lý thanh toán lúc này.');
+    }
+  };
 
   const handleCancel = async () => {
     try {
-      await updateOrderStatus({
+      const updated = await updateOrderStatus({
         id,
         status: ORDER_STATUS.CANCELLED,
       }).unwrap();
       setConfirmCancel(false);
-      setActionMessage('Đơn hàng đã được hủy');
+      setActionMessage(
+        updated.payment?.status === PAYMENT_STATUS.REFUNDED
+          ? 'Đơn hàng đã được hủy. Khoản thanh toán đã được chuyển sang trạng thái hoàn tiền.'
+          : 'Đơn hàng đã được hủy',
+      );
     } catch (err) {
       setActionMessage(err?.data?.error || 'Không thể hủy đơn hàng lúc này.');
     }
@@ -230,11 +274,14 @@ export default function OrderDetail() {
                 <p>
                   <span>Thanh toán</span>
                   <strong>
-                    {order.payment.name}
-                    {order.payment.status === 'paid' && ' — Đã thanh toán'}
-                    {order.payment.status === 'failed' && ' — Thanh toán thất bại'}
-                    {order.payment.status === 'due_on_delivery' && ' — Thanh toán khi nhận hàng'}
+                    {order.payment.name} — {getPaymentStatusLabel(order.payment.status)}
                   </strong>
+                </p>
+              )}
+              {order.payment?.transactionId && (
+                <p>
+                  <span>Mã giao dịch</span>
+                  <strong>{order.payment.transactionId}</strong>
                 </p>
               )}
               <p className="order-detail-grand-total">
@@ -260,6 +307,25 @@ export default function OrderDetail() {
                 {status.label}. Trạng thái chỉ để minh họa giao diện, không phản ánh vận chuyển thực tế.
               </p>
             </section>
+            {Array.isArray(order.payment?.attempts) && order.payment.attempts.length > 0 && (
+              <section className="order-detail-panel">
+                <h2 className="order-detail-panel-title">Lịch Sử Giao Dịch</h2>
+                <ul className="order-payment-attempts">
+                  {order.payment.attempts.map((attempt) => (
+                    <li key={attempt.id} className="order-payment-attempt">
+                      <div>
+                        <strong>{attempt.methodName}</strong>
+                        <span>{new Date(attempt.createdAt).toLocaleString('vi-VN')}</span>
+                        {attempt.transactionId && <span>Mã: {attempt.transactionId}</span>}
+                      </div>
+                      <span className={`order-payment-pill order-payment-pill--${attempt.status}`}>
+                        {getPaymentStatusLabel(attempt.status)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {order.status === ORDER_STATUS.DELIVERED && (
               <section className="order-detail-panel">
                 <h2 className="order-detail-panel-title">Trả Hàng</h2>
@@ -296,6 +362,16 @@ export default function OrderDetail() {
 
         {actionMessage && <p className="profile-success" role="status">{actionMessage}</p>}
         <div className="order-actions order-detail-actions">
+          {canRetryPayment(order) && (
+            <button
+              type="button"
+              className="btn btn--red"
+              disabled={isPaying}
+              onClick={handleOpenRetryPayment}
+            >
+              {order.payment.status === PAYMENT_STATUS.FAILED ? 'Thanh toán lại' : 'Thanh toán ngay'}
+            </button>
+          )}
           <button type="button" className="btn btn--outline" onClick={handleReorder}>
             Mua lại
           </button>
@@ -346,6 +422,20 @@ export default function OrderDetail() {
           Quay lại đơn hàng
         </Link>
       </div>
+
+      {canRetryPayment(order) && (
+        <PaymentSandboxModal
+          isOpen={isPaymentModalOpen}
+          onClose={() => setIsPaymentModalOpen(false)}
+          methodId={retryMethodId}
+          onMethodChange={setRetryMethodId}
+          allowMethodSwitch
+          amount={order.total}
+          referenceCode={order.id}
+          isSubmitting={isPaying}
+          onResult={handleRetryPaymentResult}
+        />
+      )}
     </div>
   );
 }

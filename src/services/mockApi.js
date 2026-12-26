@@ -20,6 +20,12 @@ import {
 } from './cartService.js';
 import { INITIAL_REVIEWS } from './reviewService.js';
 import { getNextOrderStatus, ORDER_STATUS } from './orderService.js';
+import {
+  PAYMENT_METHOD_IDS,
+  PAYMENT_STATUS,
+  getPaymentMethod,
+  isOnlinePaymentMethod,
+} from './paymentService.js';
 import { hashPassword, verifyPassword } from './authCrypto.js';
 import { getSizeStock } from './stockService.js';
 import { STORAGE_KEYS } from '../utils/constants.js';
@@ -33,6 +39,17 @@ const NEWSLETTER_PROMO_CODE = 'WELCOME15';
 const DELAY_MIN = 200;
 const DELAY_MAX = 600;
 let mockOrderSeq = 0;
+let mockTxnSeq = 0;
+
+function createMockTxnId(prefix = 'TXN') {
+  return `${prefix}-${Date.now().toString(36).toUpperCase()}-${++mockTxnSeq}`;
+}
+
+function resolveOnlinePaymentStatus(simulatedResult) {
+  if (simulatedResult === 'failed') return PAYMENT_STATUS.FAILED;
+  if (simulatedResult === 'pending') return PAYMENT_STATUS.PENDING;
+  return PAYMENT_STATUS.PAID;
+}
 
 const ORDER_STATUS_LABELS = {
   pending: 'Chờ xác nhận',
@@ -544,6 +561,34 @@ async function router(method, path, params, body, headers, db) {
     const fallback = getSizeStock(product, size);
     return isNonNegativeInteger(fallback) ? fallback : 0;
   };
+  let cachedSoldCounts = null;
+  const getSoldCounts = () => {
+    if (cachedSoldCounts) return cachedSoldCounts;
+    const soldCounts = new Map();
+    for (const order of db.orders) {
+      if (
+        !order ||
+        order.status === 'cancelled' ||
+        order.payment?.status === 'failed' ||
+        !Array.isArray(order.items)
+      ) {
+        continue;
+      }
+      for (const item of order.items) {
+        if (
+          !item ||
+          typeof item.id !== 'string' ||
+          !Number.isInteger(item.quantity) ||
+          item.quantity <= 0
+        ) {
+          continue;
+        }
+        soldCounts.set(item.id, (soldCounts.get(item.id) || 0) + item.quantity);
+      }
+    }
+    cachedSoldCounts = soldCounts;
+    return soldCounts;
+  };
   const withInventoryStock = (product) => {
     const result = clone(product);
     result.stockBySize = Object.fromEntries(
@@ -560,6 +605,7 @@ async function router(method, path, params, body, headers, db) {
       ? Math.round((totalRating / productReviews.length) * 10) / 10
       : 0;
     result.reviews = productReviews.length;
+    result.soldCount = getSoldCounts().get(result.id) || 0;
     return result;
   };
   const ensureProductInventory = (product, stockOverrides = null) => {
@@ -1453,34 +1499,11 @@ async function router(method, path, params, body, headers, db) {
   }
 
   if (path === '/api/products/hot' && method === 'GET') {
-    const soldCounts = new Map();
-    for (const order of db.orders) {
-      if (
-        !order ||
-        order.status === 'cancelled' ||
-        order.payment?.status === 'failed' ||
-        !Array.isArray(order.items)
-      ) {
-        continue;
-      }
-      for (const item of order.items) {
-        if (
-          !item ||
-          typeof item.id !== 'string' ||
-          !Number.isInteger(item.quantity) ||
-          item.quantity <= 0
-        ) {
-          continue;
-        }
-        soldCounts.set(item.id, (soldCounts.get(item.id) || 0) + item.quantity);
-      }
-    }
-
     const candidates = db.products.map((product) => {
       const enriched = withInventoryStock(product);
       return {
         product: enriched,
-        soldCount: soldCounts.get(product.id) || 0,
+        soldCount: enriched.soldCount,
         isBestseller: product.tags?.includes('bestseller') ? 1 : 0,
       };
     });
@@ -2190,18 +2213,15 @@ async function router(method, path, params, body, headers, db) {
     ) {
       return error(422, 'Thông tin người nhận không hợp lệ.');
     }
-    const paymentMethods = {
-      cod: 'Thanh toán khi nhận hàng (COD)',
-      'bank-transfer': 'Chuyển khoản ngân hàng',
-    };
-    const paymentName = paymentMethods[body?.payment?.id];
-    if (!paymentName) return error(422, 'Phương thức thanh toán không hợp lệ.');
+    const paymentMethod = getPaymentMethod(body?.payment?.id);
+    if (!paymentMethod) return error(422, 'Phương thức thanh toán không hợp lệ.');
+    const isOnlinePayment = isOnlinePaymentMethod(paymentMethod.id);
     if (
-      body.payment.id === 'bank-transfer' &&
+      isOnlinePayment &&
       body.payment.simulatedResult !== undefined &&
-      !['success', 'failed'].includes(body.payment.simulatedResult)
+      !['success', 'failed', 'pending'].includes(body.payment.simulatedResult)
     ) {
-      return error(422, 'Kết quả thanh toán mô phỏng không hợp lệ.');
+      return error(422, 'Kết quả thanh toán không hợp lệ.');
     }
     if (typeof body?.reservationId !== 'string' || !body.reservationId) {
       return error(422, 'Thiếu mã giữ hàng cho checkout.');
@@ -2217,8 +2237,8 @@ async function router(method, path, params, body, headers, db) {
         email: customer.email.trim().toLowerCase(),
         address: customer.address.trim(),
       },
-      paymentId: body.payment.id,
-      simulatedPaymentResult: body.payment.simulatedResult ?? null,
+      paymentId: paymentMethod.id,
+      simulatedPaymentResult: isOnlinePayment ? body.payment.simulatedResult ?? null : null,
     });
     const previousRequest = db.orderIdempotency[idempotencyRecordKey];
     if (previousRequest) {
@@ -2248,6 +2268,21 @@ async function router(method, path, params, body, headers, db) {
       return error(409, 'Phương thức vận chuyển đã thay đổi sau khi giữ hàng.');
     }
     const now = new Date().toISOString();
+    const paymentStatus = paymentMethod.id === PAYMENT_METHOD_IDS.COD
+      ? PAYMENT_STATUS.DUE_ON_DELIVERY
+      : resolveOnlinePaymentStatus(body.payment.simulatedResult);
+    const transactionId = isOnlinePayment ? createMockTxnId(paymentMethod.shortName.toUpperCase()) : null;
+    const paymentAttempts = isOnlinePayment
+      ? [{
+          id: createMockTxnId('ATT'),
+          method: paymentMethod.id,
+          methodName: paymentMethod.name,
+          amount: quote.total,
+          status: paymentStatus,
+          transactionId,
+          createdAt: now,
+        }]
+      : [];
     const newOrder = {
       id: `order-${Date.now()}-${++mockOrderSeq}`,
       userId,
@@ -2264,12 +2299,13 @@ async function router(method, path, params, body, headers, db) {
       discount: clone(quote.discount),
       shipping: clone(quote.shipping),
       payment: {
-        id: body.payment.id,
-        name: paymentName,
+        id: paymentMethod.id,
+        name: paymentMethod.name,
         simulated: true,
-        status: body.payment.id === 'cod'
-          ? 'due_on_delivery'
-          : body.payment.simulatedResult === 'failed' ? 'failed' : 'paid',
+        status: paymentStatus,
+        ...(transactionId ? { transactionId } : {}),
+        ...(paymentStatus === PAYMENT_STATUS.PAID ? { paidAt: now } : {}),
+        ...(paymentAttempts.length > 0 ? { attempts: paymentAttempts } : {}),
       },
       total: quote.total,
       reservationId: reservation.id,
@@ -2293,12 +2329,19 @@ async function router(method, path, params, body, headers, db) {
       orderId: newOrder.id,
     };
     db.carts[userId] = { items: [], coupon: null };
-    const paymentFailed = newOrder.payment.status === 'failed';
+    const paymentFailed = newOrder.payment.status === PAYMENT_STATUS.FAILED;
+    const paymentPending = newOrder.payment.status === PAYMENT_STATUS.PENDING;
     createNotification(db, userId, {
-      title: paymentFailed ? 'Thanh toán thất bại' : 'Đặt hàng thành công',
+      title: paymentFailed
+        ? 'Thanh toán thất bại'
+        : paymentPending
+          ? 'Đơn hàng chờ thanh toán'
+          : 'Đặt hàng thành công',
       message: paymentFailed
         ? `Đơn ${newOrder.id} đã được tạo nhưng thanh toán chưa thành công.`
-        : `Đơn ${newOrder.id} đã được tạo và đang chờ xác nhận.`,
+        : paymentPending
+          ? `Đơn ${newOrder.id} đã được tạo và đang chờ hoàn tất thanh toán online.`
+          : `Đơn ${newOrder.id} đã được tạo và đang chờ xác nhận.`,
       link: `/orders/${encodeURIComponent(newOrder.id)}`,
       type: 'order',
     });
@@ -2338,8 +2381,28 @@ async function router(method, path, params, body, headers, db) {
       return error(422, 'Trạng thái hiện tại không cho phép thao tác này.');
     }
     order.status = nextStatus;
+    let simulatedRefunded = false;
     if (isCancellation) {
       order.cancelledAt = new Date().toISOString();
+      if (order.payment?.status === PAYMENT_STATUS.PAID) {
+        const refundTxnId = createMockTxnId('REF');
+        order.payment.status = PAYMENT_STATUS.REFUNDED;
+        order.payment.refundedAt = order.cancelledAt;
+        order.payment.refundTransactionId = refundTxnId;
+        order.payment.attempts = [
+          ...(Array.isArray(order.payment.attempts) ? order.payment.attempts : []),
+          {
+            id: createMockTxnId('ATT'),
+            method: order.payment.id,
+            methodName: order.payment.name,
+            amount: order.total,
+            status: PAYMENT_STATUS.REFUNDED,
+            transactionId: refundTxnId,
+            createdAt: order.cancelledAt,
+          },
+        ];
+        simulatedRefunded = true;
+      }
       const reservation = db.reservations.find((entry) => entry.id === order.reservationId);
       if (reservation?.status === 'consumed') {
         for (const item of reservation.items) {
@@ -2378,11 +2441,83 @@ async function router(method, path, params, body, headers, db) {
     if (isCancellation) {
       createNotification(db, userId, {
         title: 'Đơn hàng đã hủy',
-        message: `Đơn ${order.id} đã được hủy.`,
+        message: simulatedRefunded
+          ? `Đơn ${order.id} đã được hủy. Khoản thanh toán đã được hoàn tiền.`
+          : `Đơn ${order.id} đã được hủy.`,
         link: `/orders/${encodeURIComponent(order.id)}`,
         type: 'order',
       });
     }
+    saveDb(db);
+    return json(200, clone(order));
+  }
+
+  const orderPaymentsMatch = path.match(/^\/api\/orders\/([^/]+)\/payments$/);
+  if (orderPaymentsMatch && method === 'POST') {
+    const auth = getAuthenticatedOwner();
+    if (auth.response) return auth.response;
+    const { userId } = auth;
+    const order = db.orders.find(
+      (entry) => entry.id === orderPaymentsMatch[1] && entry.userId === userId,
+    );
+    if (!order) return error(404, 'Không tìm thấy đơn hàng.');
+    if (order.status === ORDER_STATUS.CANCELLED) {
+      return error(409, 'Không thể thanh toán đơn hàng đã hủy.');
+    }
+    if (!order.payment || !isOnlinePaymentMethod(order.payment.id)) {
+      return error(422, 'Đơn hàng này không dùng phương thức thanh toán online.');
+    }
+    if (
+      order.payment.status !== PAYMENT_STATUS.FAILED &&
+      order.payment.status !== PAYMENT_STATUS.PENDING
+    ) {
+      return error(409, 'Đơn hàng này không ở trạng thái chờ hoặc thất bại thanh toán.');
+    }
+    const targetMethodId = body?.methodId ?? order.payment.id;
+    const targetMethod = getPaymentMethod(targetMethodId);
+    if (!targetMethod || !targetMethod.online) {
+      return error(422, 'Phương thức thanh toán online không hợp lệ.');
+    }
+    if (!['success', 'failed'].includes(body?.simulatedResult)) {
+      return error(422, 'Kết quả thanh toán không hợp lệ.');
+    }
+
+    const now = new Date().toISOString();
+    const nextPaymentStatus = resolveOnlinePaymentStatus(body.simulatedResult);
+    const transactionId = createMockTxnId(targetMethod.shortName.toUpperCase());
+    const attempt = {
+      id: createMockTxnId('ATT'),
+      method: targetMethod.id,
+      methodName: targetMethod.name,
+      amount: order.total,
+      status: nextPaymentStatus,
+      transactionId,
+      createdAt: now,
+    };
+    order.payment = {
+      ...order.payment,
+      id: targetMethod.id,
+      name: targetMethod.name,
+      simulated: true,
+      status: nextPaymentStatus,
+      transactionId,
+      updatedAt: now,
+      ...(nextPaymentStatus === PAYMENT_STATUS.PAID ? { paidAt: now } : {}),
+      attempts: [
+        attempt,
+        ...(Array.isArray(order.payment.attempts) ? order.payment.attempts : []),
+      ],
+    };
+    createNotification(db, userId, {
+      title: nextPaymentStatus === PAYMENT_STATUS.PAID
+        ? 'Thanh toán thành công'
+        : 'Thanh toán thất bại',
+      message: nextPaymentStatus === PAYMENT_STATUS.PAID
+        ? `Đơn ${order.id} đã thanh toán thành công qua ${targetMethod.shortName} (mã GD ${transactionId}).`
+        : `Thanh toán lại cho đơn ${order.id} không thành công. Bạn có thể thử lại.`,
+      link: `/orders/${encodeURIComponent(order.id)}`,
+      type: 'order',
+    });
     saveDb(db);
     return json(200, clone(order));
   }

@@ -2443,6 +2443,12 @@ test('fake API trang chủ đếm danh mục động và chọn sản phẩm hot
     assert.equal(hot.data.product.rating, 4.7);
     assert.equal(hot.data.product.reviews, 3);
 
+    const catalog = await request({ method: 'GET', url: '/api/products' });
+    assert.equal(catalog.status, 200);
+    const soldProduct = catalog.data.find((entry) => entry.id === 'air-flow-glide-90');
+    assert.equal(soldProduct.soldCount, 5);
+    assert.equal(catalog.data.find((entry) => entry.id !== 'air-flow-glide-90').soldCount, 0);
+
     const reviews = await request({
       method: 'GET',
       url: '/api/reviews?productId=air-flow-glide-90',
@@ -2530,6 +2536,153 @@ test('fake API newsletter chuẩn hóa email, chống trùng và lưu vào mock 
     assert.equal(db.newsletterSubscribers.length, 1);
     assert.equal(db.newsletterSubscribers[0].email, 'member@example.com');
     assert.equal(db.newsletterSubscribers[0].source, 'homepage');
+  } finally {
+    await vite.close();
+    if (previousLocalStorage) {
+      Object.defineProperty(globalThis, 'localStorage', previousLocalStorage);
+    } else {
+      delete globalThis.localStorage;
+    }
+  }
+});
+
+test('fake API thanh toán hỗ trợ pending, thanh toán lại, chuyển kênh online và hoàn tiền khi hủy', async () => {
+  const previousLocalStorage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const values = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => values.set(key, String(value)),
+      removeItem: (key) => values.delete(key),
+    },
+  });
+
+  const vite = await createServer({
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+
+  try {
+    const { request } = await vite.ssrLoadModule('/src/services/mockApi.js');
+    const registration = await request({
+      method: 'POST',
+      url: '/api/auth/register',
+      body: { name: 'Pay Tester', email: 'pay@example.com', phone: '0912345678', password: 'password123' },
+    });
+    assert.equal(registration.status, 201);
+    const login = await request({
+      method: 'POST',
+      url: '/api/auth/login',
+      body: { email: 'pay@example.com', password: 'password123' },
+    });
+    assert.equal(login.status, 200);
+    assert.ok(login.data.token);
+    const headers = { authorization: `Bearer ${login.data.token}` };
+    const productId = 'kinetic-phantom-velocity';
+    const db = JSON.parse(globalThis.localStorage.getItem('shoe_store_mock_db'));
+    const product = db.products.find((entry) => entry.id === productId);
+    product.stockBySize = { 40: 5 };
+    db.inventory[`${productId}:40`] = 5;
+    globalThis.localStorage.setItem('shoe_store_mock_db', JSON.stringify(db));
+
+    const reserveAndOrder = async (key, payment) => {
+      await request({
+        method: 'POST',
+        url: '/api/cart/items',
+        headers,
+        body: { productId, size: 40, quantity: 1 },
+      });
+      const quote = await request({
+        method: 'GET',
+        url: '/api/checkout/quote?shippingId=standard',
+        headers,
+      });
+      assert.equal(quote.status, 200);
+      const reservation = await request({
+        method: 'POST',
+        url: '/api/inventory/reservations',
+        headers: { ...headers, 'idempotency-key': `${key}-res` },
+        body: { shippingId: 'standard', quoteFingerprint: quote.data.fingerprint },
+      });
+      assert.equal(reservation.status, 201);
+      return request({
+        method: 'POST',
+        url: '/api/orders',
+        headers: { ...headers, 'idempotency-key': `${key}-ord` },
+        body: {
+          reservationId: reservation.data.reservationId,
+          shippingId: 'standard',
+          customer: {
+            name: 'Pay Tester',
+            phone: '0912345678',
+            email: 'pay@example.com',
+            address: '10 Demo Street',
+          },
+          payment,
+        },
+      });
+    };
+
+    const pendingOrder = await reserveAndOrder('pay-pending', {
+      id: 'bank-transfer',
+      simulatedResult: 'pending',
+    });
+    assert.equal(pendingOrder.status, 201);
+    assert.equal(pendingOrder.data.payment.status, 'pending');
+    assert.equal(pendingOrder.data.payment.simulated, true);
+    assert.equal(pendingOrder.data.payment.attempts.length, 1);
+    assert.ok(pendingOrder.data.payment.transactionId);
+
+    const retryPaid = await request({
+      method: 'POST',
+      url: `/api/orders/${pendingOrder.data.id}/payments`,
+      headers,
+      body: { methodId: 'vnpay', simulatedResult: 'success' },
+    });
+    assert.equal(retryPaid.status, 200);
+    assert.equal(retryPaid.data.payment.id, 'vnpay');
+    assert.equal(retryPaid.data.payment.status, 'paid');
+    assert.equal(retryPaid.data.payment.attempts.length, 2);
+    assert.ok(retryPaid.data.payment.paidAt);
+
+    const doublePay = await request({
+      method: 'POST',
+      url: `/api/orders/${pendingOrder.data.id}/payments`,
+      headers,
+      body: { methodId: 'momo', simulatedResult: 'success' },
+    });
+    assert.equal(doublePay.status, 409);
+
+    const cancelled = await request({
+      method: 'PATCH',
+      url: `/api/orders/${pendingOrder.data.id}/status`,
+      headers,
+      body: { status: 'cancelled' },
+    });
+    assert.equal(cancelled.status, 200);
+    assert.equal(cancelled.data.payment.status, 'refunded');
+    assert.equal(cancelled.data.payment.attempts.length, 3);
+    assert.ok(cancelled.data.payment.refundTransactionId);
+
+    const payCancelled = await request({
+      method: 'POST',
+      url: `/api/orders/${pendingOrder.data.id}/payments`,
+      headers,
+      body: { methodId: 'momo', simulatedResult: 'success' },
+    });
+    assert.equal(payCancelled.status, 409);
+
+    const codOrder = await reserveAndOrder('pay-cod', { id: 'cod' });
+    assert.equal(codOrder.status, 201);
+    assert.equal(codOrder.data.payment.status, 'due_on_delivery');
+    const payCod = await request({
+      method: 'POST',
+      url: `/api/orders/${codOrder.data.id}/payments`,
+      headers,
+      body: { methodId: 'momo', simulatedResult: 'success' },
+    });
+    assert.equal(payCod.status, 422);
   } finally {
     await vite.close();
     if (previousLocalStorage) {

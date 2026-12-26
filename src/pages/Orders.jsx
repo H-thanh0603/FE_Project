@@ -8,6 +8,7 @@ import {
   canCancelOrder,
   getNextOrderStatus,
 } from '../services/orderService';
+import { getPaymentStatusLabel } from '../services/paymentService';
 import {
   useGetOrdersQuery,
   useUpdateOrderStatusMutation,
@@ -245,7 +246,10 @@ export default function Orders() {
                       </p>
                     )}
                     {order.payment && (
-                      <p>Thanh toán: {order.payment.name}</p>
+                      <p>
+                        Thanh toán: {order.payment.name}
+                        {order.payment.status ? ` — ${getPaymentStatusLabel(order.payment.status)}` : ''}
+                      </p>
                     )}
                     <div className="order-card-foot">
                       <span>{order.items.length} sản phẩm</span>

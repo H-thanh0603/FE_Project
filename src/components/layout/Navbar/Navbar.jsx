@@ -141,9 +141,9 @@ export default function Navbar() {
             <div className="nav-auth-desktop">
               {user ? (
                 <>
-                  <Link to="/profile" className="btn btn--light">
+                  <Link to="/profile" className="btn btn--light nav-profile-btn" title={user.name}>
                     <span className="icon" style={{ fontSize: 16 }}>person</span>
-                    {user.name}
+                    <span className="nav-user-name">{user.name}</span>
                   </Link>
                   <button type="button" className="btn btn--light" onClick={handleLogout}>
                     Đăng xuất

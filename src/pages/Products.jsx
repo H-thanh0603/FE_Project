@@ -33,6 +33,9 @@ function matchesStatus(product, status) {
   if (status === 'sale') {
     return product.tags.includes('sale') && product.oldPrice > product.price;
   }
+  if (status === 'bestseller') {
+    return product.tags.includes('bestseller') || (product.soldCount ?? 0) > 0;
+  }
   return product.tags.includes(status);
 }
 
@@ -219,9 +222,19 @@ export default function Products() {
       case 'name-asc':
         return result.sort((a, b) => a.name.localeCompare(b.name, 'vi'));
       default:
+        if (status === 'bestseller') {
+          return result.sort(
+            (a, b) =>
+              (b.soldCount ?? 0) - (a.soldCount ?? 0) ||
+              (b.tags.includes('bestseller') ? 1 : 0) - (a.tags.includes('bestseller') ? 1 : 0) ||
+              (b.rating ?? 0) - (a.rating ?? 0) ||
+              (b.reviews ?? 0) - (a.reviews ?? 0) ||
+              a.name.localeCompare(b.name, 'vi'),
+          );
+        }
         return result;
     }
-  }, [filtered, sort]);
+  }, [filtered, sort, status]);
 
   const totalPages = Math.ceil(sorted.length / PAGE_SIZE);
   const currentPage = Math.min(page, Math.max(totalPages, 1));

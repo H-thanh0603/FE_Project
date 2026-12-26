@@ -1,0 +1,444 @@
+.payment-sandbox-modal {
+  max-width: 620px;
+}
+
+.payment-sandbox {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.payment-sandbox-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.payment-sandbox-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  border-radius: var(--radius);
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #fff;
+}
+
+.payment-sandbox-badge--bank {
+  background: #0b6e4f;
+}
+
+.payment-sandbox-badge--vnpay {
+  background: #005baa;
+}
+
+.payment-sandbox-badge--momo {
+  background: #a50064;
+}
+
+.payment-sandbox-env {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.78rem;
+  color: var(--color-muted);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-pill);
+  padding: 0.15rem 0.55rem;
+}
+
+.payment-sandbox-env .icon {
+  font-size: 14px;
+}
+
+.payment-sandbox-timer {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-family: var(--font-display);
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.payment-sandbox-timer .icon {
+  font-size: 16px;
+}
+
+.payment-sandbox-timer.is-expired {
+  color: var(--color-primary);
+}
+
+.payment-sandbox-switcher {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.payment-sandbox-switch-btn {
+  flex: 1 1 90px;
+  height: 36px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-display);
+  font-size: 0.8rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.payment-sandbox-switch-btn.active {
+  border-color: var(--color-text);
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+.payment-sandbox-switch-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.payment-sandbox-amount-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.payment-sandbox-label {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+}
+
+.payment-sandbox-amount {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  color: var(--color-primary);
+}
+
+.payment-sandbox-ref {
+  text-align: right;
+}
+
+.payment-sandbox-ref strong {
+  font-family: monospace;
+  font-size: 0.9rem;
+}
+
+.payment-sandbox-qr-grid {
+  display: grid;
+  grid-template-columns: 200px 1fr;
+  gap: 1rem;
+  align-items: start;
+}
+
+.payment-sandbox-qr-frame {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: #fff;
+  padding: 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+}
+
+.payment-sandbox-qr-frame img {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: calc(var(--radius) / 2);
+}
+
+.payment-sandbox-qr-frame--vnpay {
+  border-color: #005baa;
+}
+
+.payment-sandbox-qr-frame--momo {
+  border-color: #a50064;
+}
+
+.payment-vnpay {
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.payment-vnpay-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--color-border);
+  gap: 0.25rem;
+  overflow-x: auto;
+}
+
+.payment-vnpay-tab {
+  flex: 1 0 auto;
+  border: none;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--color-muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  padding: 0.55rem 0.7rem;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.payment-vnpay-tab.active {
+  color: #005baa;
+  border-bottom-color: #005baa;
+}
+
+.payment-vnpay-tab:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.payment-vnpay-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+}
+
+.payment-vnpay-panel-title {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.payment-bank-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.payment-bank-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.15rem;
+  min-height: 58px;
+  padding: 0.45rem 0.35rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.payment-bank-tile:hover {
+  border-color: #005baa;
+}
+
+.payment-bank-tile.active {
+  border-color: #005baa;
+  box-shadow: 0 0 0 1px #005baa;
+  background: var(--color-bg);
+}
+
+.payment-bank-code {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.payment-bank-name {
+  font-size: 0.7rem;
+  color: var(--color-muted);
+  text-align: center;
+}
+
+.payment-card-list {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.payment-card-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
+  padding: 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  cursor: pointer;
+  text-align: left;
+}
+
+.payment-card-option strong {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+}
+
+.payment-card-option span {
+  font-size: 0.73rem;
+  color: var(--color-muted);
+  line-height: 1.3;
+}
+
+.payment-card-option:hover,
+.payment-card-option.active {
+  border-color: #005baa;
+  box-shadow: 0 0 0 1px #005baa;
+}
+
+.payment-steps-list {
+  margin: 0.35rem 0 0;
+  padding-left: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.82rem;
+  color: var(--color-muted);
+  line-height: 1.4;
+}
+
+.payment-steps-list strong {
+  color: var(--color-text);
+}
+
+.payment-sandbox-qr-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.45rem;
+  color: #444;
+  font-size: 0.78rem;
+  padding: 0.5rem;
+}
+
+.payment-sandbox-qr-fallback .icon {
+  font-size: 36px;
+}
+
+.payment-sandbox-bank-info,
+.payment-sandbox-gateway-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-bg);
+}
+
+.payment-sandbox-info-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  font-size: 0.88rem;
+}
+
+.payment-sandbox-copy {
+  flex-shrink: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 0.25rem 0.55rem;
+  cursor: pointer;
+}
+
+.payment-sandbox-copy:hover {
+  border-color: var(--color-text);
+}
+
+.payment-sandbox-note {
+  margin: 0.35rem 0 0;
+  font-size: 0.8rem;
+  color: var(--color-muted);
+  line-height: 1.45;
+}
+
+.payment-sandbox-processing {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  font-size: 0.85rem;
+}
+
+.payment-sandbox-spinner {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  border: 2px solid var(--color-border);
+  border-top-color: var(--color-primary);
+  animation: payment-sandbox-spin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes payment-sandbox-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.payment-sandbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  padding-top: 0.25rem;
+}
+
+.payment-sandbox-actions .btn--red {
+  flex: 1 1 220px;
+}
+
+@media (max-width: 600px) {
+  .payment-sandbox-qr-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .payment-sandbox-qr-frame {
+    max-width: 220px;
+    margin: 0 auto;
+    width: 100%;
+  }
+
+  .payment-sandbox-ref {
+    text-align: left;
+  }
+
+  .payment-sandbox-actions {
+    flex-direction: column;
+  }
+
+  .payment-bank-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .payment-card-list {
+    grid-template-columns: 1fr;
+  }
+}
